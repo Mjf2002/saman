@@ -310,6 +310,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {}
+    syncNativeReminders();
     if (triggerSync !== false && syncConfig.token && syncConfig.gistId) {
       if (!syncConfig.familyOnly || isFamilyChange) {
         clearTimeout(syncTimer);
@@ -375,9 +376,51 @@
     } catch (e) {}
   }
 
+  function syncNativeReminders() {
+    try {
+      if (!window.SamanAndroid || typeof window.SamanAndroid.syncReminders !== 'function') return;
+      if (!state.remindersEnabled) {
+        window.SamanAndroid.syncReminders('[]');
+        return;
+      }
+      const list = [];
+      (state.classes || []).forEach((c) => {
+        if (c.reminder && c.startTime) {
+          list.push({
+            id: 'cls-' + c.id,
+            kind: 'weekly',
+            weekday: Number(c.weekday) || 0,
+            time: c.startTime,
+            title: c.title || 'کلاس هفتگی',
+            body: c.location ? `زمان شروع کلاس (${c.location})` : 'زمان شروع کلاس فرا رسید'
+          });
+        }
+      });
+      (state.personalTasks || []).forEach((t) => {
+        if (t.reminder && !t.done && t.dueDateKey && t.time) {
+          list.push({
+            id: 'pt-' + t.id,
+            kind: 'once',
+            dateKey: t.dueDateKey,
+            time: t.time,
+            title: t.title || 'برنامه امروز',
+            body: 'یادآور برنامه زمان‌بندی‌شده در سامان'
+          });
+        }
+      });
+      window.SamanAndroid.syncReminders(JSON.stringify(list));
+    } catch (e) {}
+  }
+
   function fireReminderNotification(title, body) {
     playSoftChime();
     showToast(`یادآور: ${title}`);
+    try {
+      if (window.SamanAndroid && typeof window.SamanAndroid.testNotification === 'function') {
+        window.SamanAndroid.testNotification(`سامان — ${title}`, body || '');
+        return;
+      }
+    } catch (e) {}
     try {
       if ('Notification' in window && Notification.permission === 'granted') {
         if (navigator.serviceWorker && navigator.serviceWorker.ready) {
@@ -2602,6 +2645,7 @@
   }
 
   render();
+  syncNativeReminders();
   setInterval(checkDueReminders, 30000);
   if (syncConfig.token && syncConfig.gistId) {
     pullFromGist(true).catch(() => {});
