@@ -1,0 +1,68 @@
+/* Saman Life OS Theme & Layout */
+:root {
+  --bg-canvas: #F6F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EFEDE6;
+  --text-ink: #1B2421;
+  --text-muted: #64706B;
+  --border-line: #E5E2D9;
+  --brand-50: #ECF6F4;
+  --brand-100: #D5ECE8;
+  --brand-600: #0F5C52;
+  --brand-700: #0B473F;
+}
+[data-theme="navy"] {
+  --bg-canvas: #F4F6FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EAEFF7;
+  --text-ink: #172033;
+  --text-muted: #5F6C82;
+  --border-line: #DCE3EF;
+  --brand-50: #EEF3FC;
+  --brand-100: #D9E5FA;
+  --brand-600: #244B8A;
+  --brand-700: #1A396B;
+}
+[data-theme="clay"] {
+  --bg-canvas: #F8F4F0;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F0E8E0;
+  --text-ink: #271E1A;
+  --text-muted: #76665E;
+  --border-line: #E8DDD4;
+  --brand-50: #FDF3EC;
+  --brand-100: #F8E1D0;
+  --brand-600: #A84E24;
+  --brand-700: #873C19;
+}
+[data-theme="olive"] {
+  --bg-canvas: #F6F7F2;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #ECEFE3;
+  --text-ink: #1F261C;
+  --text-muted: #636E5E;
+  --border-line: #DFE4D3;
+  --brand-50: #F1F5E8;
+  --brand-100: #E1EACC;
+  --brand-600: #4A6329;
+  --brand-700: #394D1F;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  font-family: 'Vazirmatn', system-ui, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
+  overflow-x: hidden;
+}
+.card-clean {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-line);
+  box-shadow: 0 1px 2px rgba(27, 36, 33, 0.03);
+}
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.modal-enter { animation: fadeUp 0.18s ease-out; }
