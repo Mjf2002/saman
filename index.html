@@ -33,115 +33,109 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/saman.css?v=3" />
+  <link rel="stylesheet" href="css/saman.css?v=7" />
 </head>
-<body class="min-h-screen pb-24 lg:pb-8">
-  <div class="max-w-6xl mx-auto lg:grid lg:grid-cols-[248px_1fr] lg:gap-6 lg:px-6 lg:py-6">
-    <!-- DESKTOP SIDEBAR -->
-    <aside class="hidden lg:flex lg:flex-col lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)] card-clean rounded-3xl p-4 justify-between">
-      <div class="space-y-6">
-        <div class="flex items-center gap-3 px-2 pt-1">
-          <div class="w-10 h-10 rounded-2xl bg-brand-600 text-white flex items-center justify-center shrink-0">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
-              <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
-              <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
-              <path d="M3 17.5h7M6.5 14v7"></path>
-            </svg>
-          </div>
-          <div class="min-w-0">
-            <div class="text-[17px] font-extrabold tracking-tight text-ink leading-tight">سامان</div>
-            <div class="text-[11px] font-medium text-muted">مدیریت زندگی و پروژه‌ها</div>
-          </div>
-        </div>
-
-        <button id="desktopQuickAddBtn" type="button" class="w-full h-11 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-[13px] font-bold flex items-center justify-center gap-2 transition-colors">
-          <i data-lucide="plus" class="w-4 h-4"></i>
-          <span>ثبت سریع جدید</span>
+<body class="min-h-screen pb-20 lg:pb-10">
+  <div class="max-w-4xl mx-auto px-4 sm:px-6">
+    <!-- MINIMAL TOP HEADER -->
+    <header class="sticky top-0 z-30 bg-canvas/95 backdrop-blur-sm py-3.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <button id="openMenuDrawerBtn" type="button" aria-label="منو، جستجو و تنظیمات" class="w-9 h-9 rounded-xl border border-line bg-surface text-ink hover:bg-subtle flex items-center justify-center shrink-0 transition-colors">
+          <i data-lucide="menu" class="w-4 h-4"></i>
         </button>
-
-        <nav id="desktopNav" class="space-y-1" aria-label="ناوبری اصلی"></nav>
-      </div>
-
-      <div class="space-y-2">
-        <button id="sidebarSettingsBtn" type="button" class="w-full h-10 px-3 rounded-2xl text-muted hover:bg-subtle hover:text-ink flex items-center gap-2.5 text-[12px] font-bold transition-colors">
-          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
-          <span>تنظیمات و همگام‌سازی</span>
-        </button>
-        <div class="p-3 rounded-2xl bg-subtle/80 space-y-1.5">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="font-bold text-ink">وضعیت ذخیره</span>
-            <span id="sidebarSyncBadge" class="font-semibold text-brand-700">ذخیره محلی</span>
-          </div>
-          <div id="sidebarTodayDate" class="text-[11px] text-muted"></div>
+        <div class="flex items-baseline gap-2.5 min-w-0">
+          <h1 id="desktopHeaderTitle" class="text-[18px] font-semibold text-ink leading-tight truncate">امروز</h1>
+          <span id="desktopHeaderSub" class="text-[12px] text-muted truncate hidden sm:inline"></span>
         </div>
       </div>
-    </aside>
+
+      <!-- DESKTOP MINIMAL INLINE NAV -->
+      <nav id="desktopNav" class="hidden lg:flex items-center gap-1" aria-label="ناوبری اصلی"></nav>
+
+      <div class="w-9 lg:hidden shrink-0"></div>
+    </header>
 
     <!-- MAIN WORKSPACE -->
-    <div class="min-w-0">
-      <header class="sticky top-0 z-30 bg-canvas/90 backdrop-blur-md border-b border-line/70 lg:border-none lg:bg-transparent lg:backdrop-blur-none px-4 py-3 lg:px-0 lg:pt-0 lg:pb-4">
-        <div class="flex items-center justify-between gap-2.5">
-          <div class="flex items-center gap-2.5 lg:hidden min-w-0">
-            <div class="w-9 h-9 rounded-2xl bg-brand-600 text-white flex items-center justify-center shrink-0">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <main id="mainContent" class="pt-2 space-y-5"></main>
+  </div>
+
+  <!-- SLIDE-OVER MENU DRAWER (SEARCH + SETTINGS) -->
+  <div id="menuDrawer" class="fixed inset-0 z-40 hidden justify-start bg-[#121A17]/35 backdrop-blur-[2px]">
+    <aside class="w-full max-w-[320px] h-full bg-surface border-l border-line p-5 flex flex-col justify-between overflow-y-auto drawer-enter">
+      <div class="space-y-6">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
                 <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
                 <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
                 <path d="M3 17.5h7M6.5 14v7"></path>
               </svg>
             </div>
-            <div class="min-w-0">
-              <h1 id="mobileHeaderTitle" class="text-[16px] font-extrabold text-ink leading-tight truncate">سامان</h1>
-              <div id="mobileHeaderDate" class="text-[11px] text-muted truncate"></div>
+            <div>
+              <div class="text-[15px] font-semibold text-ink leading-tight">سامان</div>
+              <div id="sidebarTodayDate" class="text-[11px] text-muted"></div>
             </div>
           </div>
+          <button id="closeMenuDrawerBtn" type="button" aria-label="بستن منو" class="w-8 h-8 rounded-lg text-muted hover:text-ink hover:bg-subtle flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
 
-          <div class="hidden lg:block">
-            <h1 id="desktopHeaderTitle" class="text-[22px] font-extrabold text-ink leading-tight">داشبورد امروز</h1>
-            <p id="desktopHeaderSub" class="text-[13px] text-muted mt-0.5"></p>
+        <!-- GLOBAL SEARCH INSIDE DRAWER -->
+        <div class="space-y-2.5">
+          <label for="globalSearchInput" class="text-[12px] font-medium text-muted block">جستجو در کل برنامه</label>
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="globalSearchInput" type="search" placeholder="نام کتاب، کار، کلاس، یادداشت..." class="w-full h-10 bg-subtle/70 border border-transparent focus:border-line focus:bg-surface rounded-xl pr-9 pl-3 text-[13px] text-ink placeholder:text-muted/80 focus:outline-none" />
           </div>
-
-          <div class="flex items-center gap-2 shrink-0">
-            <div class="relative w-32 sm:w-52 lg:w-64">
-              <i data-lucide="search" class="w-4 h-4 text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <input id="globalSearchInput" type="search" placeholder="جستجو..." class="w-full h-10 bg-surface border border-line rounded-2xl pr-9 pl-3 text-[12px] text-ink placeholder:text-muted/80 focus:outline-none focus:ring-2 focus:ring-brand-600/20" />
+          <section id="searchResultsPanel" class="hidden space-y-2 pt-1">
+            <div class="flex items-center justify-between text-[11px]">
+              <span id="searchResultsTitle" class="font-medium text-muted">نتایج جستجو</span>
+              <button id="clearSearchBtn" type="button" class="text-brand-700 hover:underline">پاک کردن</button>
             </div>
-            <button id="headerSettingsBtn" type="button" aria-label="تنظیمات" class="lg:hidden w-10 h-10 rounded-2xl bg-surface border border-line text-muted hover:text-ink flex items-center justify-center shrink-0">
-              <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
-            </button>
-            <button id="mobileQuickAddBtn" type="button" aria-label="ثبت سریع" class="lg:hidden h-10 px-3 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-bold flex items-center gap-1.5 shrink-0">
-              <i data-lucide="plus" class="w-4 h-4"></i>
-              <span class="hidden sm:inline">ثبت</span>
-            </button>
-          </div>
+            <div id="searchResultsList" class="space-y-1.5 max-h-60 overflow-y-auto"></div>
+          </section>
         </div>
-      </header>
 
-      <!-- SEARCH OVERLAY -->
-      <section id="searchResultsPanel" class="hidden px-4 lg:px-0 mb-5">
-        <div class="card-clean rounded-3xl p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h2 id="searchResultsTitle" class="text-[14px] font-bold text-ink">نتایج جستجو</h2>
-            <button id="clearSearchBtn" type="button" class="text-[12px] font-semibold text-brand-700 hover:underline">بستن جستجو</button>
-          </div>
-          <div id="searchResultsList" class="space-y-2"></div>
+        <!-- QUICK APPEARANCE & SETTINGS -->
+        <div class="space-y-3 pt-4 border-t border-line">
+          <div class="text-[12px] font-medium text-muted">تم ظاهری</div>
+          <div id="drawerThemeList" class="grid grid-cols-2 gap-2"></div>
         </div>
-      </section>
 
-      <!-- MAIN DYNAMIC CONTENT -->
-      <main id="mainContent" class="px-4 lg:px-0 space-y-5"></main>
-    </div>
+        <div class="space-y-1.5 pt-4 border-t border-line">
+          <button id="drawerOpenSettingsBtn" type="button" class="w-full h-10 px-3 rounded-xl bg-subtle/70 hover:bg-subtle text-ink flex items-center justify-between text-[13px] font-medium transition-colors">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4 text-muted"></i>
+              <span>تنظیمات کامل و همگام‌سازی</span>
+            </span>
+            <i data-lucide="chevron-left" class="w-4 h-4 text-muted"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="pt-4 border-t border-line flex items-center justify-between text-[11px] text-muted">
+        <span>وضعیت ذخیره</span>
+        <span id="sidebarSyncBadge" class="font-medium text-brand-700">ذخیره محلی</span>
+      </div>
+    </aside>
   </div>
 
-  <!-- MOBILE BOTTOM NAV (5 CLEAN ITEMS) -->
-  <nav id="mobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur-md border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around" aria-label="منوی پایین"></nav>
+  <!-- FLOATING ACTION BUTTON (BOTTOM-LEFT) -->
+  <button id="mobileQuickAddBtn" type="button" aria-label="ثبت جدید" title="ثبت جدید" class="fixed left-5 bottom-20 lg:bottom-7 z-30 w-13 h-13 rounded-full bg-brand-600 hover:bg-brand-700 active:scale-95 text-white shadow-md flex items-center justify-center transition-[transform,background-color] duration-150" style="width:52px;height:52px;">
+    <i data-lucide="plus" class="w-6 h-6"></i>
+  </button>
+
+  <!-- MOBILE BOTTOM NAV (4 CLEAN PILLARS) -->
+  <nav id="mobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur-sm border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around" aria-label="منوی پایین"></nav>
 
   <!-- UNIVERSAL MODAL -->
   <div id="itemModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-[#121A17]/45 backdrop-blur-[2px] p-0 sm:p-4">
-    <div class="bg-surface w-full max-w-lg rounded-t-[28px] sm:rounded-3xl border border-line p-5 max-h-[90vh] overflow-y-auto modal-enter">
+    <div class="bg-surface w-full max-w-lg rounded-t-[28px] sm:rounded-2xl border border-line p-5 max-h-[90vh] overflow-y-auto modal-enter">
       <div class="flex items-center justify-between mb-4">
-        <h2 id="itemModalTitle" class="text-[16px] font-extrabold text-ink">ثبت مورد جدید</h2>
+        <h2 id="itemModalTitle" class="text-[16px] font-semibold text-ink">ثبت مورد جدید</h2>
         <button id="closeItemModalBtn" type="button" aria-label="بستن" class="w-9 h-9 rounded-xl bg-subtle text-muted hover:text-ink flex items-center justify-center">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
@@ -153,9 +147,9 @@
 
   <!-- CONFIRM MODAL -->
   <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#121A17]/45 backdrop-blur-[2px] p-4">
-    <div class="bg-surface w-full max-w-sm rounded-3xl border border-line p-5 space-y-4 modal-enter">
+    <div class="bg-surface w-full max-w-sm rounded-2xl border border-line p-5 space-y-4 modal-enter">
       <div class="space-y-1.5">
-        <h3 id="confirmModalTitle" class="text-[15px] font-extrabold text-ink">تأیید عملیات</h3>
+        <h3 id="confirmModalTitle" class="text-[15px] font-semibold text-ink">تأیید عملیات</h3>
         <p id="confirmModalText" class="text-[13px] text-muted leading-relaxed"></p>
       </div>
       <div class="flex items-center gap-2 justify-end">
@@ -168,6 +162,6 @@
   <!-- TOAST -->
   <div id="toastEl" class="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-[#1B2421] text-white text-[13px] font-semibold shadow-lg"></div>
   <script>window.SAMAN_PWA_MODE = true;</script>
-  <script src="js/saman-app.js?v=3"></script>
+  <script src="js/saman-app.js?v=7"></script>
 </body>
 </html>

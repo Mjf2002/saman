@@ -98,6 +98,14 @@ public class ReminderScheduler {
             if (cal.getTimeInMillis() <= System.currentTimeMillis() + 5000L) {
                 return false;
             }
+        } else if ("daily".equals(kind)) {
+            cal.set(Calendar.HOUR_OF_DAY, hour);
+            cal.set(Calendar.MINUTE, minute);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            if (forceNextWeek || cal.getTimeInMillis() <= System.currentTimeMillis() + 5000L) {
+                cal.add(Calendar.DAY_OF_YEAR, 1);
+            }
         } else {
             int targetDow = FA_TO_CAL[((weekday % 7) + 7) % 7];
             cal.set(Calendar.HOUR_OF_DAY, hour);

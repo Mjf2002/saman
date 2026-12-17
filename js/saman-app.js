@@ -157,7 +157,7 @@
       ],
       personalTasks: [
         { id: 'pt-1', title: 'مرور یادداشت‌های کلاس و جمع‌بندی نکات کلیدی', priority: 'high', dueDateKey: today.dateKey, time: '14:30', reminder: true, done: false, createdAt: Date.now() - 3600000 },
-        { id: 'pt-2', title: 'تنظیم برنامه مطالعه هفته آینده', priority: 'medium', dueDateKey: today.dateKey, time: '20:00', reminder: false, done: false, createdAt: Date.now() - 7200000 },
+        { id: 'pt-2', title: 'تنظیم برنامه مطالعه هفته آینده', priority: 'medium', dueDateKey: today.dateKey, time: '', reminder: false, done: false, createdAt: Date.now() - 7200000 },
         { id: 'pt-3', title: 'مرتب‌سازی پوشه مقالات و PDFها', priority: 'low', dueDateKey: '', time: '', reminder: false, done: true, createdAt: Date.now() - 86400000 }
       ],
       mindNotes: [
@@ -249,6 +249,11 @@
         { id: 'res-2', title: 'مقاله روش‌شناسی تبیین در علوم اجتماعی', category: 'مقاله و پژوهش', status: 'active', recommender: 'منبع کلاسی', link: '', note: 'تا جلسه هفته آینده خلاصه شود' },
         { id: 'res-3', title: 'مستند تاریخ علم و اندیشه مدرن', category: 'فیلم و سریال', status: 'queue', recommender: 'پیشنهاد آخر هفته', link: '', note: 'مناسب تماشای دونفره' }
       ],
+      routines: [
+        { id: 'rt-1', title: 'برنامه‌ریزی و مرور کارهای روز', time: '08:00', period: 'صبح', repeat: 'daily', reminder: true, note: 'مشخص کردن ۳ اولویت اصلی روز' },
+        { id: 'rt-2', title: 'تخلیه ذهن و آماده کردن کارهای فردا', time: '22:30', period: 'شب', repeat: 'daily', reminder: true, note: '۵ دقیقه آرامش و ثبت یادداشت‌های پراکنده' }
+      ],
+      routineLogs: {},
       weeklyReviews: {}
     };
   }
@@ -376,6 +381,32 @@
     } catch (e) {}
   }
 
+  const ROUTINE_PERIODS = ['صبح', 'ظهر', 'عصر', 'شب'];
+  const ROUTINE_REPEATS = [
+    { id: 'daily', label: 'هر روز' },
+    { id: 'even', label: 'روزهای زوج (ش، د، چ)' },
+    { id: 'odd', label: 'روزهای فرد (ی، س، پ)' },
+    { id: 'weekdays', label: 'شنبه تا چهارشنبه' }
+  ];
+
+  function isRoutineForWeekday(r, faIdx) {
+    const rep = (r && r.repeat) || 'daily';
+    if (rep === 'daily') return true;
+    if (rep === 'even') return faIdx === 0 || faIdx === 2 || faIdx === 4;
+    if (rep === 'odd') return faIdx === 1 || faIdx === 3 || faIdx === 5;
+    if (rep === 'weekdays') return faIdx >= 0 && faIdx <= 4;
+    return true;
+  }
+
+  function routineRepeatLabel(rep) {
+    const found = ROUTINE_REPEATS.find((x) => x.id === rep);
+    return found ? found.label : 'هر روز';
+  }
+
+  function isRoutineDoneOn(routineId, dateKey) {
+    return Boolean(state.routineLogs && state.routineLogs[dateKey] && state.routineLogs[dateKey][routineId]);
+  }
+
   function syncNativeReminders() {
     try {
       if (!window.SamanAndroid || typeof window.SamanAndroid.syncReminders !== 'function') return;
@@ -406,6 +437,33 @@
             title: t.title || 'برنامه امروز',
             body: 'یادآور برنامه زمان‌بندی‌شده در سامان'
           });
+        }
+      });
+      (state.routines || []).forEach((r) => {
+        if (!r.reminder || !r.time) return;
+        const body = r.note ? r.note : `زمان انجام روتین ${r.period || 'روزانه'}`;
+        if ((r.repeat || 'daily') === 'daily') {
+          list.push({
+            id: 'rt-' + r.id,
+            kind: 'daily',
+            weekday: 0,
+            time: r.time,
+            title: r.title || 'روتین روزانه',
+            body
+          });
+        } else {
+          for (let d = 0; d < 7; d++) {
+            if (isRoutineForWeekday(r, d)) {
+              list.push({
+                id: 'rt-' + r.id + '-d' + d,
+                kind: 'weekly',
+                weekday: d,
+                time: r.time,
+                title: r.title || 'روتین روزانه',
+                body
+              });
+            }
+          }
         }
       });
       window.SamanAndroid.syncReminders(JSON.stringify(list));
@@ -464,6 +522,19 @@
         if (!fired[key]) {
           fired[key] = true;
           fireReminderNotification(t.title, 'یادآور برنامه زمان‌بندی‌شده امروز');
+        }
+      }
+    });
+
+    // Check today's routines
+    (state.routines || []).forEach((r) => {
+      if (!r.reminder || !r.time || !isRoutineForWeekday(r, meta.faWeekdayIndex)) return;
+      if (isRoutineDoneOn(r.id, meta.dateKey)) return;
+      if (r.time === hhmm) {
+        const key = `${meta.dateKey}__rt__${r.id}__${hhmm}`;
+        if (!fired[key]) {
+          fired[key] = true;
+          fireReminderNotification(r.title, r.note || `زمان انجام روتین ${r.period || 'روزانه'}`);
         }
       }
     });
@@ -678,46 +749,96 @@
 
   // --- Navigation ---
   const NAV_ITEMS = [
-    { id: 'today', label: 'امروز و تقویم', shortLabel: 'امروز', icon: 'calendar-days', subtitle: 'جدول زمانی امروز، کلاس‌های هفتگی، تقویم شمسی و مرور هفتگی' },
-    { id: 'work', label: 'کارها، اهداف و پروژه‌ها', shortLabel: 'کار و پروژه', icon: 'target', subtitle: 'کارهای فردی، اهداف، پروژه‌های متصل به هدف و بانک ایده‌ها' },
-    { id: 'mind', label: 'ذهن و دانش', shortLabel: 'ذهن و دانش', icon: 'brain', subtitle: 'فهرست کتاب‌ها، مقالات، فیلم‌ها و خریدهای شخصی + یادداشت‌ها و تخلیه ذهن' },
-    { id: 'family', label: 'خانواده', shortLabel: 'خانواده', icon: 'home', subtitle: 'لیست خرید، برنامه‌های بیرون و هماهنگی‌های مشترک' }
+    { id: 'today', label: 'امروز', shortLabel: 'امروز', icon: 'sun' },
+    { id: 'work', label: 'برنامه‌ها و اهداف', shortLabel: 'برنامه‌ها', icon: 'layers' },
+    { id: 'mind', label: 'ذهن و منابع', shortLabel: 'ذهن و منابع', icon: 'book-open' },
+    { id: 'family', label: 'خانواده', shortLabel: 'خانواده', icon: 'home' }
   ];
+
+  function renderSegBar(dataAttr, subs, activeId) {
+    return `
+      <div class="seg-bar no-scrollbar">
+        ${subs.map((s) => `
+          <button type="button" ${dataAttr}="${s.id}" class="seg-btn ${activeId === s.id ? 'seg-btn-active' : ''}">
+            <span>${s.label}</span>
+            ${s.count !== undefined && s.count > 0 ? `<span class="text-[11px] text-muted font-medium">${fmt(s.count)}</span>` : ''}
+          </button>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function getNavCount(id) {
+    const meta = getTodayMeta();
+    if (id === 'today') {
+      const rRem = (state.routines || []).filter((r) => isRoutineForWeekday(r, meta.faWeekdayIndex) && !isRoutineDoneOn(r.id, meta.dateKey)).length;
+      const tRem = state.personalTasks.filter((t) => !t.done && t.dueDateKey === meta.dateKey).length;
+      return rRem + tRem;
+    }
+    if (id === 'work') return state.personalTasks.filter((t) => !t.done).length;
+    if (id === 'mind') return (state.resources || []).filter((r) => r.status !== 'done').length;
+    if (id === 'family') return state.shopping.filter((s) => !s.done).length + state.familyTasks.filter((t) => !t.done).length;
+    return 0;
+  }
 
   function renderNav() {
     const desktopNav = document.getElementById('desktopNav');
     const mobileNav = document.getElementById('mobileBottomNav');
-    desktopNav.innerHTML = NAV_ITEMS.map((item) => {
-      const active = ui.tab === item.id;
-      return `
-        <button type="button" data-nav="${item.id}" class="w-full h-11 px-3 rounded-2xl flex items-center gap-3 text-[13px] font-bold transition-colors ${
-          active ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-subtle hover:text-ink'
-        }">
-          <i data-lucide="${item.icon}" class="w-[18px] h-[18px] shrink-0"></i>
-          <span>${item.label}</span>
-        </button>
-      `;
-    }).join('');
+    if (desktopNav) {
+      desktopNav.innerHTML = NAV_ITEMS.map((item) => {
+        const active = ui.tab === item.id;
+        const cnt = getNavCount(item.id);
+        return `
+          <button type="button" data-nav="${item.id}" class="h-8 px-3 rounded-lg flex items-center gap-2 text-[13px] transition-colors ${
+            active ? 'bg-subtle text-ink font-semibold' : 'text-muted hover:text-ink font-medium'
+          }">
+            <span>${item.label}</span>
+            ${cnt > 0 ? `<span class="text-[11px] text-muted">${fmt(cnt)}</span>` : ''}
+          </button>
+        `;
+      }).join('');
+    }
 
-    mobileNav.innerHTML = NAV_ITEMS.map((item) => {
-      const active = ui.tab === item.id;
-      return `
-        <button type="button" data-nav="${item.id}" class="flex-1 py-1.5 flex flex-col items-center gap-1 rounded-xl transition-colors ${
-          active ? 'text-brand-600 font-bold' : 'text-muted font-medium'
-        }">
-          <i data-lucide="${item.icon}" class="w-5 h-5"></i>
-          <span class="text-[10px]">${item.shortLabel || item.label}</span>
-        </button>
-      `;
-    }).join('');
+    if (mobileNav) {
+      mobileNav.innerHTML = NAV_ITEMS.map((item) => {
+        const active = ui.tab === item.id;
+        return `
+          <button type="button" data-nav="${item.id}" class="flex-1 py-1.5 flex flex-col items-center gap-0.5 rounded-lg transition-colors ${
+            active ? 'text-brand-600 font-semibold' : 'text-muted font-medium'
+          }">
+            <i data-lucide="${item.icon}" class="w-[18px] h-[18px]"></i>
+            <span class="text-[11px]">${item.shortLabel || item.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
 
     const meta = getTodayMeta();
-    const cur = NAV_ITEMS.find((n) => n.id === ui.tab) || { id: 'settings', label: 'تنظیمات و همگام‌سازی', subtitle: 'تم ظاهری، یادآور، پشتیبان‌گیری و همگام‌سازی خصوصی خانواده' };
-    document.getElementById('desktopHeaderTitle').textContent = cur.id === 'today' ? `امروز — ${meta.fullStr}` : cur.label;
-    document.getElementById('desktopHeaderSub').textContent = cur.subtitle;
-    document.getElementById('mobileHeaderTitle').textContent = cur.id === 'today' ? 'سامان' : cur.label;
-    document.getElementById('mobileHeaderDate').textContent = meta.fullStr;
-    document.getElementById('sidebarTodayDate').textContent = meta.fullStr;
+    const cur = NAV_ITEMS.find((n) => n.id === ui.tab) || { id: 'settings', label: 'تنظیمات' };
+    const hTitle = document.getElementById('desktopHeaderTitle');
+    const hSub = document.getElementById('desktopHeaderSub');
+    if (hTitle) hTitle.textContent = cur.id === 'today' ? 'امروز' : cur.label;
+    if (hSub) hSub.textContent = meta.fullStr;
+    const sbDate = document.getElementById('sidebarTodayDate');
+    if (sbDate) sbDate.textContent = meta.fullStr;
+
+    const drawerThemes = document.getElementById('drawerThemeList');
+    if (drawerThemes) {
+      const themes = [
+        { id: 'teal', label: 'فیروزه‌ای', dot: '#0F5C52' },
+        { id: 'navy', label: 'سرمه‌ای', dot: '#244B8A' },
+        { id: 'clay', label: 'سفالی', dot: '#A84E24' },
+        { id: 'olive', label: 'زیتونی', dot: '#4A6329' }
+      ];
+      drawerThemes.innerHTML = themes.map((t) => `
+        <button type="button" data-set-theme="${t.id}" class="h-8 px-2.5 rounded-lg border text-[12px] flex items-center gap-1.5 transition-colors ${
+          (state.theme || 'teal') === t.id ? 'border-brand-600 bg-brand-50 text-ink font-medium' : 'border-line text-muted hover:text-ink'
+        }">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${t.dot}"></span>
+          <span>${t.label}</span>
+        </button>
+      `).join('');
+    }
     updateSyncIndicators();
   }
 
@@ -740,21 +861,22 @@
           sub: c.location || c.note || 'کلاس هفتگی',
           kind: 'class',
           badge: 'کلاس',
-          cls: 'bg-brand-50 border-brand-100 text-brand-700'
+          cls: 'bg-surface border-line tl-accent-class'
         });
       }
     });
     state.personalTasks.forEach((t) => {
       if (t.dueDateKey === dateKey && t.time) {
         blocks.push({
+          id: t.id,
           time: t.time,
           endTime: '',
           title: t.title,
-          sub: t.sourceLabel || (t.done ? 'انجام‌شده' : 'برنامه فردی'),
+          sub: t.sourceLabel || (t.done ? 'انجام‌شده' : 'زمان‌بندی فردی'),
           kind: 'task',
           done: t.done,
           badge: 'فردی',
-          cls: 'bg-slateIndigo-50 border-slateIndigo-100 text-slateIndigo-700'
+          cls: 'bg-surface border-line tl-accent-task'
         });
       }
     });
@@ -768,7 +890,7 @@
           kind: 'outing',
           done: o.done,
           badge: 'خانواده',
-          cls: 'bg-warm-50 border-warm-100 text-warm-700'
+          cls: 'bg-surface border-line tl-accent-outing'
         });
       }
     });
@@ -778,23 +900,12 @@
   // --- Pillar 1: Today, Weekly Classes, Jalali Calendar & Weekly Review ---
   function renderTodayTab() {
     const subs = [
-      { id: 'day', label: 'نمای امروز' },
-      { id: 'classes', label: 'کلاس‌ها و هفتگی', count: state.classes.length },
+      { id: 'day', label: 'امروز' },
+      { id: 'classes', label: 'برنامه هفتگی', count: state.classes.length },
       { id: 'month', label: 'تقویم ماهانه' },
       { id: 'review', label: 'مرور هفتگی' }
     ];
-    const subBar = `
-      <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-        ${subs.map((s) => `
-          <button type="button" data-today-sub="${s.id}" class="h-10 px-4 rounded-2xl text-[13px] font-bold shrink-0 flex items-center gap-2 transition-colors ${
-            ui.todaySub === s.id ? 'bg-brand-600 text-white' : 'card-clean text-muted hover:text-ink'
-          }">
-            <span>${s.label}</span>
-            ${s.count !== undefined ? `<span class="text-[11px] px-1.5 py-0.5 rounded-lg ${ui.todaySub === s.id ? 'bg-white/20 text-white' : 'bg-subtle text-ink'}">${fmt(s.count)}</span>` : ''}
-          </button>
-        `).join('')}
-      </div>
-    `;
+    const subBar = `<div class="flex items-center justify-between gap-2 flex-wrap">${renderSegBar('data-today-sub', subs, ui.todaySub)}</div>`;
 
     if (ui.todaySub === 'classes') return subBar + renderClassesSection();
     if (ui.todaySub === 'month') return subBar + renderMonthlyCalendarSection();
@@ -802,119 +913,176 @@
 
     const meta = getTodayMeta();
     const timeline = getTimelineBlocksForDate(meta.dateKey);
-    const pendingPersonal = state.personalTasks.filter((t) => !t.done);
-    const pendingFamily = state.familyTasks.filter((t) => !t.done);
-    const pendingShopping = state.shopping.filter((s) => !s.done);
-    const activeProjects = state.projects.filter((p) => p.status === 'active');
 
-    const kpis = [
-      { label: 'بلوک‌های امروز', val: fmt(timeline.length), icon: 'clock', tone: 'bg-brand-50 text-brand-700', go: 'today:classes' },
-      { label: 'کارهای باز فردی', val: fmt(pendingPersonal.length), icon: 'check-circle-2', tone: 'bg-brand-50 text-brand-700', go: 'work:tasks' },
-      { label: 'اقلام لیست خرید', val: fmt(pendingShopping.length), icon: 'shopping-bag', tone: 'bg-warm-50 text-warm-700', go: 'family:shopping' },
-      { label: 'پروژه‌های فعال', val: fmt(activeProjects.length), icon: 'folder-kanban', tone: 'bg-slateIndigo-50 text-slateIndigo-700', go: 'work:projects' }
-    ];
+    const allRoutines = state.routines || [];
+    const todayRoutines = allRoutines
+      .filter((r) => isRoutineForWeekday(r, meta.faWeekdayIndex))
+      .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+    const doneRoutinesCount = todayRoutines.filter((r) => isRoutineDoneOn(r.id, meta.dateKey)).length;
+
+    // ZERO DUPLICATION: Untimed tasks due today (or overdue) live in the Action List;
+    // Timed tasks due today live directly in the Timeline with their own checkbox.
+    const todayAllTasks = state.personalTasks.filter((t) => t.dueDateKey === meta.dateKey || (!t.done && t.dueDateKey && t.dueDateKey < meta.dateKey));
+    const todayUntimedTasks = todayAllTasks.filter((t) => !(t.dueDateKey === meta.dateKey && t.time));
+    const backlogCount = state.personalTasks.filter((t) => !t.done && (!t.dueDateKey || t.dueDateKey > meta.dateKey)).length;
+
+    const totalTodayItems = todayRoutines.length + todayAllTasks.length;
+    const doneTodayItems = doneRoutinesCount + todayAllTasks.filter((t) => t.done).length;
+    const pct = totalTodayItems > 0 ? Math.round((doneTodayItems / totalTodayItems) * 100) : 0;
 
     return subBar + `
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-        ${kpis.map((k) => `
-          <button type="button" data-jump="${k.go}" class="card-clean rounded-2xl p-3.5 text-right hover:border-brand-600/40 transition-colors flex items-center justify-between gap-2">
-            <div>
-              <div class="text-[11px] font-semibold text-muted">${k.label}</div>
-              <div class="text-[22px] font-extrabold text-ink mt-0.5 leading-none">${k.val}</div>
-            </div>
-            <div class="w-10 h-10 rounded-2xl ${k.tone} flex items-center justify-center shrink-0">
-              <i data-lucide="${k.icon}" class="w-5 h-5"></i>
-            </div>
-          </button>
-        `).join('')}
-      </div>
-
-      <!-- QUICK BRAIN DUMP -->
-      <div class="card-clean rounded-3xl p-4 space-y-2.5">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-2">
-            <i data-lucide="sparkles" class="w-4 h-4 text-brand-600"></i>
-            <h2 class="text-[14px] font-bold text-ink">ثبت فوری در ذهن یا کارها</h2>
+      <!-- MINIMAL PROGRESS + 1-LINE QUICK CAPTURE -->
+      <div class="space-y-3">
+        <div class="flex items-center gap-3">
+          <div class="h-1 flex-1 rounded-full bg-subtle overflow-hidden">
+            <div class="h-full rounded-full bg-brand-600 transition-[width] duration-300" style="width: ${pct}%"></div>
           </div>
-          <button type="button" data-jump="today:review" class="text-[11px] font-bold text-brand-700 bg-brand-50 px-2.5 py-1 rounded-xl hover:bg-brand-100">مرور هفتگی ↗</button>
+          <span class="text-[11px] text-muted shrink-0">${fmt(doneTodayItems)} از ${fmt(totalTodayItems)} انجام‌شده</span>
         </div>
-        <form id="quickCaptureForm" class="flex flex-col sm:flex-row gap-2">
-          <input id="quickCaptureInput" type="text" required placeholder="مثلاً: ایده جدید، خرید میوه، تماس با استاد..." class="flex-1 h-11 bg-subtle/70 border border-line rounded-2xl px-3.5 text-[13px] text-ink focus:outline-none focus:bg-surface focus:ring-2 focus:ring-brand-600/20" />
-          <div class="flex gap-2">
-            <select id="quickCaptureTarget" class="h-11 bg-subtle/70 border border-line rounded-2xl px-3 text-[12px] font-bold text-ink">
+        <form id="quickCaptureForm" class="card-clean rounded-xl p-1.5 flex flex-col sm:flex-row gap-1.5">
+          <input id="quickCaptureInput" type="text" required placeholder="افزودن سریع به امروز، کتاب، یادداشت یا خرید..." class="flex-1 h-9 bg-transparent px-3 text-[13px] text-ink placeholder:text-muted/75 focus:outline-none" />
+          <div class="flex items-center gap-1.5 px-1 sm:px-0">
+            <select id="quickCaptureTarget" class="h-8 bg-subtle/80 rounded-lg px-2.5 text-[12px] font-medium text-ink focus:outline-none">
               <option value="task">کار امروز</option>
-              <option value="resource">فهرست کتاب/فیلم/منبع</option>
+              <option value="resource">فهرست کتاب/منبع</option>
               <option value="mind">یادداشت ذهنی</option>
-              <option value="shopping">لیست خرید خانه</option>
+              <option value="shopping">لیست خرید</option>
               <option value="idea">بانک ایده</option>
             </select>
-            <button type="submit" class="h-11 px-4 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-[13px] font-bold shrink-0">ثبت</button>
+            <button type="submit" class="h-8 px-3.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-medium shrink-0 transition-colors">ثبت</button>
           </div>
         </form>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <!-- DAILY TIME-BLOCKING TIMELINE -->
-        <section class="card-clean rounded-3xl p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h2 class="text-[14px] font-extrabold text-ink">جدول زمانی امروز (${WEEKDAYS_FA[meta.faWeekdayIndex]})</h2>
-            <button type="button" data-open-modal="task" class="text-[12px] font-bold text-brand-700 hover:underline">+ بلوک زمانی</button>
+      <!-- TWO-COLUMN CALM FOCUS WORKSPACE (ZERO DUPLICATION) -->
+      <div class="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4 items-start">
+        <!-- MAIN COLUMN: ROUTINES + UNTIMED TODAY TASKS -->
+        <div class="space-y-4">
+          <!-- ROUTINES -->
+          <section class="card-clean rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="text-[14px] font-semibold text-ink">روتین‌های امروز</h2>
+                ${todayRoutines.length ? `<span class="text-[11px] text-muted">${fmt(doneRoutinesCount)} از ${fmt(todayRoutines.length)}</span>` : ''}
+              </div>
+              <button type="button" data-open-modal="routine" class="text-[12px] font-medium text-brand-700 hover:underline">+ روتین</button>
+            </div>
+            ${todayRoutines.length ? `
+              <div class="divide-y divide-line/70">
+                ${todayRoutines.map((r) => {
+                  const done = isRoutineDoneOn(r.id, meta.dateKey);
+                  return `
+                    <div class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2.5">
+                      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        <button type="button" data-toggle-routine="${r.id}" aria-label="تیک روتین" class="w-5 h-5 rounded-full border-[1.5px] flex items-center justify-center shrink-0 transition-colors ${done ? 'bg-brand-600 border-brand-600 text-white' : 'border-muted/50 bg-surface hover:border-brand-600'}">
+                          ${done ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
+                        </button>
+                        <div class="min-w-0 flex-1">
+                          <div class="text-[13px] font-medium text-ink truncate ${done ? 'line-through text-muted' : ''}">${esc(r.title)}</div>
+                          <div class="flex items-center gap-2 text-[11px] text-muted mt-0.5">
+                            <span>${esc(r.period || 'صبح')}</span>
+                            ${r.time ? `<span dir="ltr" class="inline-flex items-center gap-0.5 ${r.reminder ? 'text-brand-700 font-medium' : ''}">${r.reminder ? '<i data-lucide="bell" class="w-3 h-3"></i>' : ''}${esc(r.time)}</span>` : ''}
+                            ${(r.repeat && r.repeat !== 'daily') ? `<span>· ${routineRepeatLabel(r.repeat)}</span>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-0.5 shrink-0">
+                        <button type="button" data-edit-item="routine:${r.id}" title="ویرایش" class="w-7 h-7 rounded-lg text-muted hover:text-ink hover:bg-subtle flex items-center justify-center transition-colors"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                        <button type="button" data-delete-item="routines:${r.id}" title="حذف" class="w-7 h-7 rounded-lg text-muted hover:text-rose-600 hover:bg-subtle flex items-center justify-center transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : `
+              <div class="py-4 text-center text-[12px] text-muted">
+                ${allRoutines.length ? 'امروز روتینی برنامه‌ریزی نشده است.' : 'روتین‌های تکراری روزانه را از «+ روتین» ثبت کنید.'}
+              </div>
+            `}
+          </section>
+
+          <!-- TODAY'S UNTIMED ACTION LIST -->
+          <section class="card-clean rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="text-[14px] font-semibold text-ink">کارهای امروز</h2>
+                ${todayUntimedTasks.length ? `<span class="text-[11px] text-muted">${fmt(todayUntimedTasks.filter((t) => !t.done).length)} باقی‌مانده</span>` : ''}
+              </div>
+              <button type="button" data-open-modal="task" class="text-[12px] font-medium text-brand-700 hover:underline">+ کار جدید</button>
+            </div>
+            ${todayUntimedTasks.length ? `
+              <div class="divide-y divide-line/70">
+                ${todayUntimedTasks.map((t) => `
+                  <div class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2.5">
+                    <button type="button" data-toggle-ptask="${t.id}" class="flex items-center gap-2.5 min-w-0 flex-1 text-right">
+                      <span class="w-5 h-5 rounded-full border-[1.5px] shrink-0 flex items-center justify-center transition-colors ${t.done ? 'bg-brand-600 border-brand-600 text-white' : 'border-muted/50 hover:border-brand-600'}">
+                        ${t.done ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
+                      </span>
+                      <div class="min-w-0">
+                        <div class="text-[13px] font-medium truncate ${t.done ? 'line-through text-muted' : 'text-ink'}">${esc(t.title)}</div>
+                        ${(t.sourceLabel || (t.dueDateKey && t.dueDateKey < meta.dateKey)) ? `
+                          <div class="flex items-center gap-2 text-[11px] text-muted mt-0.5">
+                            ${t.dueDateKey && t.dueDateKey < meta.dateKey ? `<span class="text-rose-600">معوق از ${formatJalaliKey(t.dueDateKey)}</span>` : ''}
+                            ${t.sourceLabel ? `<span>${esc(t.sourceLabel)}</span>` : ''}
+                          </div>
+                        ` : ''}
+                      </div>
+                    </button>
+                    <div class="flex items-center gap-1.5 shrink-0">${priorityBadge(t.priority)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `
+              <div class="py-4 text-center text-[12px] text-muted">
+                کار بدون ساعتی برای امروز ثبت نشده است.
+              </div>
+            `}
+            ${backlogCount > 0 ? `
+              <div class="pt-2 border-t border-line/70 flex items-center justify-between text-[12px]">
+                <span class="text-muted">${fmt(backlogCount)} کار دیگر در صندوق کارهای باز</span>
+                <button type="button" data-jump="work:tasks" class="text-brand-700 font-medium hover:underline">مشاهده همه</button>
+              </div>
+            ` : ''}
+          </section>
+        </div>
+
+        <!-- SIDE COLUMN: DAILY TIME-BLOCKING TIMELINE -->
+        <section class="card-clean rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-[14px] font-semibold text-ink">برنامه زمانی (${WEEKDAYS_FA[meta.faWeekdayIndex]})</h2>
+            <button type="button" data-open-modal="class" class="text-[12px] font-medium text-brand-700 hover:underline">+ کلاس</button>
           </div>
           ${timeline.length ? `
             <div class="space-y-2">
               ${timeline.map((b) => `
                 <div class="flex items-stretch gap-2.5">
-                  <div dir="ltr" class="w-16 shrink-0 py-2.5 px-1.5 rounded-2xl bg-subtle/70 text-center flex flex-col justify-center">
-                    <span class="text-[12px] font-extrabold text-ink">${esc(b.time)}</span>
+                  <div dir="ltr" class="w-12 shrink-0 pt-2 text-left flex flex-col">
+                    <span class="text-[12px] font-semibold text-ink">${esc(b.time)}</span>
                     ${b.endTime ? `<span class="text-[10px] text-muted">${esc(b.endTime)}</span>` : ''}
                   </div>
-                  <div class="flex-1 min-w-0 p-3 rounded-2xl border ${b.cls} ${b.done ? 'opacity-65 line-through' : ''}">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-[13px] font-bold text-ink truncate">${esc(b.title)}</span>
-                      <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white/80 shrink-0">${b.badge}</span>
+                  <div class="flex-1 min-w-0 p-2.5 rounded-xl border ${b.cls} ${b.done ? 'opacity-60' : ''}">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-start gap-2 min-w-0 flex-1">
+                        ${b.kind === 'task' && b.id ? `
+                          <button type="button" data-toggle-ptask="${b.id}" aria-label="انجام کار" class="mt-0.5 w-4 h-4 rounded-full border-[1.5px] shrink-0 flex items-center justify-center transition-colors ${b.done ? 'bg-brand-600 border-brand-600 text-white' : 'border-muted/50 hover:border-brand-600'}">
+                            ${b.done ? '<i data-lucide="check" class="w-2.5 h-2.5"></i>' : ''}
+                          </button>
+                        ` : ''}
+                        <div class="min-w-0">
+                          <div class="text-[13px] font-medium text-ink truncate ${b.done ? 'line-through text-muted' : ''}">${esc(b.title)}</div>
+                          <div class="text-[11px] text-muted mt-0.5 truncate">${esc(b.sub)}</div>
+                        </div>
+                      </div>
+                      <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-subtle text-muted shrink-0">${b.badge}</span>
                     </div>
-                    <div class="text-[11px] text-muted mt-0.5 truncate">${esc(b.sub)}</div>
                   </div>
                 </div>
               `).join('')}
             </div>
           ` : `
-            <div class="py-7 text-center text-[12px] text-muted bg-subtle/40 rounded-2xl">امروز کلاس یا برنامه ساعت‌دار ندارید. می‌توانید از «+ بلوک زمانی» زمان‌بندی کنید.</div>
-          `}
-        </section>
-
-        <!-- PRIORITY TASKS (PERSONAL + LINKED GOALS/PROJECTS + FAMILY) -->
-        <section class="card-clean rounded-3xl p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h2 class="text-[14px] font-extrabold text-ink">کارهای در انتظار انجام</h2>
-            <button type="button" data-open-modal="task" class="text-[12px] font-bold text-brand-700 hover:underline">+ کار جدید</button>
-          </div>
-          ${(pendingPersonal.length + pendingFamily.length) ? `
-            <div class="space-y-2">
-              ${pendingPersonal.slice(0, 6).map((t) => `
-                <div class="p-2.5 rounded-2xl bg-subtle/50 border border-line/60 flex items-center justify-between gap-2.5">
-                  <button type="button" data-toggle-ptask="${t.id}" class="flex items-center gap-2.5 min-w-0 flex-1 text-right">
-                    <span class="w-5 h-5 rounded-lg border-2 border-brand-600/60 shrink-0 flex items-center justify-center"></span>
-                    <div class="min-w-0">
-                      <div class="text-[13px] font-semibold text-ink truncate">${esc(t.title)}</div>
-                      ${t.sourceLabel ? `<div class="text-[10px] font-bold text-slateIndigo-700 mt-0.5">${esc(t.sourceLabel)}</div>` : ''}
-                    </div>
-                  </button>
-                  <div class="flex items-center gap-1.5 shrink-0">${priorityBadge(t.priority)}</div>
-                </div>
-              `).join('')}
-              ${pendingFamily.slice(0, 3).map((t) => `
-                <div class="p-2.5 rounded-2xl bg-warm-50/70 border border-warm-100 flex items-center justify-between gap-2.5">
-                  <button type="button" data-toggle-ftask="${t.id}" class="flex items-center gap-2.5 min-w-0 flex-1 text-right">
-                    <span class="w-5 h-5 rounded-lg border-2 border-warm-600/70 shrink-0 flex items-center justify-center"></span>
-                    <span class="text-[13px] font-semibold text-ink truncate">${esc(t.title)}</span>
-                  </button>
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white text-warm-700 shrink-0">خانواده · ${esc(t.assignee)}</span>
-                </div>
-              `).join('')}
+            <div class="py-6 text-center text-[12px] text-muted">
+              امروز کلاس یا برنامه ساعت‌داری ندارید.
             </div>
-          ` : `
-            <div class="py-7 text-center text-[12px] text-muted bg-subtle/40 rounded-2xl">همه کارهای باز انجام شده‌اند!</div>
           `}
         </section>
       </div>
@@ -943,7 +1111,7 @@
 
         cells += `
           <button type="button" data-cal-day="${dKey}" class="h-12 rounded-2xl flex flex-col items-center justify-center gap-1 transition-colors border ${
-            isSel ? 'bg-brand-600 text-white border-brand-600' : isToday ? 'bg-brand-50 text-brand-700 border-brand-600/40 font-extrabold' : 'bg-subtle/40 border-transparent hover:bg-subtle text-ink'
+            isSel ? 'bg-brand-600 text-white border-brand-600' : isToday ? 'bg-brand-50 text-brand-700 border-brand-600/40 font-semibold' : 'bg-subtle/40 border-transparent hover:bg-subtle text-ink'
           }">
             <span class="text-[12px] font-bold leading-none">${fmt(d)}</span>
             <span class="flex items-center gap-0.5 h-1.5">
@@ -960,10 +1128,10 @@
 
       return `
         <div class="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-4">
-          <section class="card-clean rounded-3xl p-4 space-y-4">
+          <section class="card-clean rounded-2xl p-4 space-y-4">
             <div class="flex items-center justify-between">
               <button type="button" data-cal-nav="-1" class="h-9 px-3 rounded-xl bg-subtle text-ink text-[12px] font-bold">ماه قبل</button>
-              <h2 class="text-[15px] font-extrabold text-ink">${JALALI_MONTHS[jm - 1]} ${fmt(jy)}</h2>
+              <h2 class="text-[15px] font-semibold text-ink">${JALALI_MONTHS[jm - 1]} ${fmt(jy)}</h2>
               <button type="button" data-cal-nav="1" class="h-9 px-3 rounded-xl bg-subtle text-ink text-[12px] font-bold">ماه بعد</button>
             </div>
             <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold text-muted">
@@ -977,10 +1145,10 @@
             </div>
           </section>
 
-          <section class="card-clean rounded-3xl p-4 space-y-3">
+          <section class="card-clean rounded-2xl p-4 space-y-3">
             <div class="flex items-center justify-between">
               <div>
-                <h3 class="text-[14px] font-extrabold text-ink">${WEEKDAYS_FA[getWeekdayFromDateKey(ui.calSelectedKey)]}، ${formatJalaliKey(ui.calSelectedKey)}</h3>
+                <h3 class="text-[14px] font-semibold text-ink">${WEEKDAYS_FA[getWeekdayFromDateKey(ui.calSelectedKey)]}، ${formatJalaliKey(ui.calSelectedKey)}</h3>
                 <p class="text-[11px] text-muted mt-0.5">برنامه‌های ثبت‌شده این روز</p>
               </div>
               <button type="button" data-open-modal="task" class="h-8 px-3 rounded-xl bg-brand-50 text-brand-700 text-[11px] font-bold">+ افزودن</button>
@@ -992,7 +1160,7 @@
                     <div class="text-[13px] font-bold text-ink truncate">${esc(b.title)}</div>
                     <div class="text-[11px] text-muted">${esc(b.sub)}</div>
                   </div>
-                  <span dir="ltr" class="text-[11px] font-extrabold shrink-0">${esc(b.time)}</span>
+                  <span dir="ltr" class="text-[11px] font-semibold shrink-0">${esc(b.time)}</span>
                 </div>
               `).join('')}
               ${selTasksNoTime.map((t) => `
@@ -1026,26 +1194,26 @@
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div class="card-clean rounded-2xl p-4">
             <div class="text-[11px] font-semibold text-muted">کارهای فردی تکمیل‌شده</div>
-            <div class="text-[22px] font-extrabold text-brand-700 mt-1">${fmt(pDone)} <span class="text-[12px] font-medium text-muted">از ${fmt(state.personalTasks.length)}</span></div>
+            <div class="text-[22px] font-semibold text-brand-700 mt-1">${fmt(pDone)} <span class="text-[12px] font-medium text-muted">از ${fmt(state.personalTasks.length)}</span></div>
           </div>
           <div class="card-clean rounded-2xl p-4">
             <div class="text-[11px] font-semibold text-muted">هماهنگی‌های خانواده</div>
-            <div class="text-[22px] font-extrabold text-warm-700 mt-1">${fmt(fDone)} <span class="text-[12px] font-medium text-muted">انجام‌شده (${fmt(fOpen)} باز)</span></div>
+            <div class="text-[22px] font-semibold text-warm-700 mt-1">${fmt(fDone)} <span class="text-[12px] font-medium text-muted">انجام‌شده (${fmt(fOpen)} باز)</span></div>
           </div>
           <div class="card-clean rounded-2xl p-4">
             <div class="text-[11px] font-semibold text-muted">میانگین پیشرفت اهداف</div>
-            <div class="text-[22px] font-extrabold text-slateIndigo-700 mt-1">${fmt(avgGoal)}٪</div>
+            <div class="text-[22px] font-semibold text-slateIndigo-700 mt-1">${fmt(avgGoal)}٪</div>
           </div>
           <div class="card-clean rounded-2xl p-4">
             <div class="text-[11px] font-semibold text-muted">ایده‌ها و یادداشت ذهنی</div>
-            <div class="text-[22px] font-extrabold text-ink mt-1">${fmt(state.ideas.length + state.mindNotes.length)}</div>
+            <div class="text-[22px] font-semibold text-ink mt-1">${fmt(state.ideas.length + state.mindNotes.length)}</div>
           </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <section class="card-clean rounded-3xl p-4 space-y-3">
+          <section class="card-clean rounded-2xl p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
-              <h2 class="text-[14px] font-extrabold text-ink">کارهای جامانده و باز (${fmt(pOpen.length)})</h2>
+              <h2 class="text-[14px] font-semibold text-ink">کارهای جامانده و باز (${fmt(pOpen.length)})</h2>
               ${pOpen.length ? `<button type="button" id="moveOpenToTodayBtn" class="h-8 px-3 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[11px] font-bold">انتقال همه به امروز</button>` : ''}
             </div>
             <div class="space-y-2">
@@ -1061,9 +1229,9 @@
             </div>
           </section>
 
-          <section class="card-clean rounded-3xl p-4 space-y-3">
+          <section class="card-clean rounded-2xl p-4 space-y-3">
             <div>
-              <h2 class="text-[14px] font-extrabold text-ink">یادداشت جمع‌بندی این هفته</h2>
+              <h2 class="text-[14px] font-semibold text-ink">یادداشت جمع‌بندی این هفته</h2>
               <p class="text-[11px] text-muted mt-0.5">هفته شروع‌شده از ${formatJalaliKey(weekKey)} — چه چیزی خوب پیش رفت و تمرکز هفته بعد چیست؟</p>
             </div>
             <form id="weeklyReviewForm" class="space-y-2.5">
@@ -1082,9 +1250,9 @@
       .sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
 
     return `
-        <div class="card-clean rounded-3xl p-4 space-y-4">
+        <div class="card-clean rounded-2xl p-4 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <h2 class="text-[15px] font-extrabold text-ink">برنامه هفتگی کلاس‌ها و جلسات</h2>
+            <h2 class="text-[15px] font-semibold text-ink">برنامه هفتگی کلاس‌ها و جلسات</h2>
             <div class="flex items-center gap-2">
               <button type="button" id="exportClassesIcsBtn" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-line text-[11px] font-bold">خروجی تقویم (.ics)</button>
               <button type="button" data-open-modal="class" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-bold">+ افزودن کلاس</button>
@@ -1139,18 +1307,7 @@
       { id: 'projects', label: 'پروژه‌ها', count: state.projects.length },
       { id: 'ideas', label: 'بانک ایده‌ها', count: state.ideas.length }
     ];
-    const subBar = `
-      <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-        ${subs.map((s) => `
-          <button type="button" data-work-sub="${s.id}" class="h-10 px-4 rounded-2xl text-[13px] font-bold shrink-0 flex items-center gap-2 transition-colors ${
-            ui.workSub === s.id ? 'bg-brand-600 text-white' : 'card-clean text-muted hover:text-ink'
-          }">
-            <span>${s.label}</span>
-            <span class="text-[11px] px-1.5 py-0.5 rounded-lg ${ui.workSub === s.id ? 'bg-white/20 text-white' : 'bg-subtle text-ink'}">${fmt(s.count)}</span>
-          </button>
-        `).join('')}
-      </div>
-    `;
+    const subBar = `<div>${renderSegBar('data-work-sub', subs, ui.workSub)}</div>`;
 
     if (ui.workSub === 'tasks') {
       const list = state.personalTasks.filter((t) => {
@@ -1159,7 +1316,7 @@
         return true;
       });
       return subBar + `
-        <div class="card-clean rounded-3xl p-4 space-y-4">
+        <div class="card-clean rounded-2xl p-4 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5">
               ${[['all', 'همه'], ['active', 'در انتظار'], ['done', 'انجام‌شده']].map(([fid, flabel]) => `
@@ -1187,8 +1344,9 @@
                   </div>
                 </button>
                 <div class="flex items-center gap-1.5 shrink-0">
+                  ${!t.done && t.dueDateKey !== getTodayMeta().dateKey ? `<button type="button" data-schedule-today="${t.id}" class="h-7 px-2 rounded-lg text-[11px] font-medium bg-brand-50 text-brand-700 hover:bg-brand-100 transition-colors">امروز</button>` : ''}
                   ${priorityBadge(t.priority)}
-                  <button type="button" data-delete-item="personalTasks:${t.id}" aria-label="حذف" class="w-8 h-8 rounded-xl text-muted hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  <button type="button" data-delete-item="personalTasks:${t.id}" aria-label="حذف" class="w-7 h-7 rounded-lg text-muted hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                 </div>
               </div>
             `).join('') : '<div class="py-8 text-center text-[13px] text-muted">موردی در این فیلتر وجود ندارد.</div>'}
@@ -1204,7 +1362,7 @@
     return subBar + `
       <div class="space-y-3">
         <div class="flex items-center justify-between">
-          <h2 class="text-[15px] font-extrabold text-ink">اهداف و گام‌های پیشرفت</h2>
+          <h2 class="text-[15px] font-semibold text-ink">اهداف و گام‌های پیشرفت</h2>
           <button type="button" data-open-modal="goal" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-bold">+ هدف جدید</button>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1213,7 +1371,7 @@
             const doneCount = ms.filter((m) => m.done).length;
             const pct = ms.length ? Math.round((doneCount / ms.length) * 100) : 0;
             return `
-              <article class="card-clean rounded-3xl p-4 space-y-3">
+              <article class="card-clean rounded-2xl p-4 space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-1.5 flex-wrap">
@@ -1224,14 +1382,14 @@
                         return linked ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-slateIndigo-50 text-slateIndigo-700">${fmt(linked)} پروژه متصل</span>` : '';
                       })()}
                     </div>
-                    <h3 class="text-[15px] font-extrabold text-ink mt-1.5">${esc(g.title)}</h3>
+                    <h3 class="text-[15px] font-semibold text-ink mt-1.5">${esc(g.title)}</h3>
                   </div>
                   <button type="button" data-delete-item="goals:${g.id}" aria-label="حذف هدف" class="w-8 h-8 rounded-xl text-muted hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                 </div>
                 <div class="space-y-1">
                   <div class="flex items-center justify-between text-[11px]">
                     <span class="text-muted">${fmt(doneCount)} از ${fmt(ms.length)} گام تکمیل شده</span>
-                    <span class="font-extrabold text-brand-700">${fmt(pct)}٪</span>
+                    <span class="font-semibold text-brand-700">${fmt(pct)}٪</span>
                   </div>
                   <div class="h-2 rounded-full bg-subtle overflow-hidden">
                     <div class="h-full rounded-full bg-brand-600 transition-all" style="width:${pct}%"></div>
@@ -1258,7 +1416,7 @@
                 </form>
               </article>
             `;
-          }).join('') : '<div class="md:col-span-2 card-clean rounded-3xl py-10 text-center text-[13px] text-muted">هنوز هدفی ثبت نشده است.</div>'}
+          }).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">هنوز هدفی ثبت نشده است.</div>'}
         </div>
       </div>
     `;
@@ -1272,25 +1430,14 @@
       { id: 'familyTasks', label: 'کارهای جمعی', count: state.familyTasks.filter((t) => !t.done).length }
     ];
 
-    const subBar = `
-      <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-        ${subs.map((s) => `
-          <button type="button" data-family-sub="${s.id}" class="h-10 px-4 rounded-2xl text-[13px] font-bold shrink-0 flex items-center gap-2 transition-colors ${
-            ui.familySub === s.id ? 'bg-warm-600 text-white' : 'card-clean text-muted hover:text-ink'
-          }">
-            <span>${s.label}</span>
-            <span class="text-[11px] px-1.5 py-0.5 rounded-lg ${ui.familySub === s.id ? 'bg-white/20 text-white' : 'bg-subtle text-ink'}">${fmt(s.count)}</span>
-          </button>
-        `).join('')}
-      </div>
-    `;
+    const subBar = `<div>${renderSegBar('data-family-sub', subs, ui.familySub)}</div>`;
 
     if (ui.familySub === 'shopping') {
       const cats = ['همه', ...SHOPPING_CATS];
       const filtered = state.shopping.filter((s) => ui.shoppingCatFilter === 'همه' || s.category === ui.shoppingCatFilter);
       const doneCount = state.shopping.filter((s) => s.done).length;
       return subBar + `
-        <div class="card-clean rounded-3xl p-4 space-y-4">
+        <div class="card-clean rounded-2xl p-4 space-y-4">
           <form id="inlineShoppingForm" class="grid grid-cols-1 sm:grid-cols-[1fr_110px_145px_auto] gap-2">
             <input id="inlineShopTitle" type="text" required placeholder="نام قلم خرید (مثلاً نان، برنج، میوه...)" class="h-10 bg-subtle/70 border border-line rounded-xl px-3 text-[13px] focus:outline-none focus:bg-surface" />
             <input id="inlineShopQty" type="text" placeholder="مقدار" class="h-10 bg-subtle/70 border border-line rounded-xl px-3 text-[12px] focus:outline-none focus:bg-surface" />
@@ -1338,15 +1485,15 @@
       return subBar + `
         <div class="space-y-3">
           <div class="flex items-center justify-between">
-            <h2 class="text-[15px] font-extrabold text-ink">برنامه‌های بیرون، سفرها و دورهمی‌ها</h2>
+            <h2 class="text-[15px] font-semibold text-ink">برنامه‌های بیرون، سفرها و دورهمی‌ها</h2>
             <button type="button" data-open-modal="outing" class="h-9 px-3.5 rounded-xl bg-warm-600 hover:bg-warm-700 text-white text-[12px] font-bold">+ برنامه بیرون جدید</button>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             ${state.outings.length ? state.outings.map((o) => `
-              <article class="card-clean rounded-3xl p-4 space-y-3 ${o.done ? 'opacity-75' : ''}">
+              <article class="card-clean rounded-2xl p-4 space-y-3 ${o.done ? 'opacity-75' : ''}">
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <h3 class="text-[15px] font-extrabold text-ink ${o.done ? 'line-through text-muted' : ''}">${esc(o.title)}</h3>
+                    <h3 class="text-[15px] font-semibold text-ink ${o.done ? 'line-through text-muted' : ''}">${esc(o.title)}</h3>
                     <div class="flex flex-wrap gap-2 text-[12px] text-muted mt-1">
                       ${o.dateKey ? `<span class="font-bold text-warm-700">${formatJalaliKey(o.dateKey)}${o.time ? ' · ' + esc(o.time) : ''}</span>` : (o.dateJalali ? `<span class="font-bold text-warm-700">${esc(o.dateJalali)}</span>` : '')}
                       ${o.location ? `<span>· ${esc(o.location)}</span>` : ''}
@@ -1371,16 +1518,16 @@
                   <button type="submit" class="h-9 px-3 rounded-xl bg-warm-50 text-warm-700 hover:bg-warm-100 text-[12px] font-bold">افزودن</button>
                 </form>
               </article>
-            `).join('') : '<div class="md:col-span-2 card-clean rounded-3xl py-10 text-center text-[13px] text-muted">برنامه بیرونی ثبت نشده است.</div>'}
+            `).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">برنامه بیرونی ثبت نشده است.</div>'}
           </div>
         </div>
       `;
     }
 
     return subBar + `
-      <div class="card-clean rounded-3xl p-4 space-y-4">
+      <div class="card-clean rounded-2xl p-4 space-y-4">
         <div class="flex items-center justify-between">
-          <h2 class="text-[15px] font-extrabold text-ink">کارها و هماهنگی‌های خانه و خانواده</h2>
+          <h2 class="text-[15px] font-semibold text-ink">کارها و هماهنگی‌های خانه و خانواده</h2>
           <button type="button" data-open-modal="familyTask" class="h-9 px-3.5 rounded-xl bg-warm-600 hover:bg-warm-700 text-white text-[12px] font-bold">+ کار خانوادگی</button>
         </div>
         <div class="space-y-2">
@@ -1423,10 +1570,10 @@
               const doneCount = tasks.filter((t) => t.done).length;
               const pct = tasks.length ? Math.round((doneCount / tasks.length) * 100) : (p.status === 'done' ? 100 : 0);
               return `
-                <article class="card-clean rounded-3xl p-4 space-y-3">
+                <article class="card-clean rounded-2xl p-4 space-y-3">
                   <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                      <h3 class="text-[15px] font-extrabold text-ink">${esc(p.title)}</h3>
+                      <h3 class="text-[15px] font-semibold text-ink">${esc(p.title)}</h3>
                       <div class="flex items-center gap-2 flex-wrap mt-0.5">
                         ${p.deadline ? `<span class="text-[11px] text-muted">موعد: ${esc(p.deadline)}</span>` : ''}
                         ${(() => {
@@ -1446,7 +1593,7 @@
                   <div class="space-y-1">
                     <div class="flex items-center justify-between text-[11px]">
                       <span class="text-muted">${fmt(doneCount)} از ${fmt(tasks.length)} زیرکار</span>
-                      <span class="font-extrabold text-slateIndigo-700">${fmt(pct)}٪</span>
+                      <span class="font-semibold text-slateIndigo-700">${fmt(pct)}٪</span>
                     </div>
                     <div class="h-2 rounded-full bg-subtle overflow-hidden">
                       <div class="h-full rounded-full bg-slateIndigo-600 transition-all" style="width:${pct}%"></div>
@@ -1473,7 +1620,7 @@
                   </form>
                 </article>
               `;
-            }).join('') : '<div class="md:col-span-2 card-clean rounded-3xl py-10 text-center text-[13px] text-muted">پروژه‌ای در این وضعیت ثبت نشده است.</div>'}
+            }).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">پروژه‌ای در این وضعیت ثبت نشده است.</div>'}
           </div>
         </div>
       `;
@@ -1483,17 +1630,17 @@
     return `
       <div class="space-y-3">
         <div class="flex items-center justify-between">
-          <h2 class="text-[15px] font-extrabold text-ink">بانک ایده‌ها</h2>
+          <h2 class="text-[15px] font-semibold text-ink">بانک ایده‌ها</h2>
           <button type="button" data-open-modal="idea" class="h-9 px-3.5 rounded-xl bg-slateIndigo-600 hover:bg-slateIndigo-700 text-white text-[12px] font-bold">+ ثبت ایده جدید</button>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           ${state.ideas.length ? state.ideas.map((idea) => {
             const st = IDEA_STAGES.find((s) => s.id === idea.stage) || IDEA_STAGES[0];
             return `
-              <article class="card-clean rounded-3xl p-4 space-y-3 flex flex-col justify-between">
+              <article class="card-clean rounded-2xl p-4 space-y-3 flex flex-col justify-between">
                 <div class="space-y-2">
                   <div class="flex items-start justify-between gap-2">
-                    <h3 class="text-[15px] font-extrabold text-ink">${esc(idea.title)}</h3>
+                    <h3 class="text-[15px] font-semibold text-ink">${esc(idea.title)}</h3>
                     <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg border shrink-0 ${st.cls}">${st.label}</span>
                   </div>
                   ${idea.domain ? `<div class="text-[11px] font-semibold text-muted">حوزه: ${esc(idea.domain)}</div>` : ''}
@@ -1511,7 +1658,7 @@
                 </div>
               </article>
             `;
-          }).join('') : '<div class="md:col-span-2 card-clean rounded-3xl py-10 text-center text-[13px] text-muted">بانک ایده‌ها خالی است. اولین ایده را ثبت کنید!</div>'}
+          }).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">بانک ایده‌ها خالی است. اولین ایده را ثبت کنید!</div>'}
         </div>
       </div>
     `;
@@ -1525,18 +1672,7 @@
       { id: 'resources', label: 'فهرست‌ها و منابع', count: activeResCount },
       { id: 'notes', label: 'یادداشت‌ها و تخلیه ذهن', count: state.mindNotes.length }
     ];
-    const subBar = `
-      <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-        ${subs.map((s) => `
-          <button type="button" data-mind-sub="${s.id}" class="h-10 px-4 rounded-2xl text-[13px] font-bold shrink-0 flex items-center gap-2 transition-colors ${
-            ui.mindSub === s.id ? 'bg-brand-600 text-white' : 'card-clean text-muted hover:text-ink'
-          }">
-            <span>${s.label}</span>
-            <span class="text-[11px] px-1.5 py-0.5 rounded-lg ${ui.mindSub === s.id ? 'bg-white/20 text-white' : 'bg-subtle text-ink'}">${fmt(s.count)}</span>
-          </button>
-        `).join('')}
-      </div>
-    `;
+    const subBar = `<div>${renderSegBar('data-mind-sub', subs, ui.mindSub)}</div>`;
 
     if (ui.mindSub === 'resources') {
       const cats = ['همه', ...RESOURCE_CATS];
@@ -1547,13 +1683,10 @@
       });
 
       return subBar + `
-        <div class="card-clean rounded-3xl p-4 space-y-3.5">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div>
-              <h2 class="text-[15px] font-extrabold text-ink">فهرست کتاب‌ها، مقالات، فیلم‌ها و خریدهای شخصی</h2>
-              <p class="text-[11px] text-muted mt-0.5">معرفی‌های استاد، مقالات در صف مطالعه، فیلم‌ها، پادکست‌ها، ابزارها و لیست خرید شخصی</p>
-            </div>
-            <button type="button" data-open-modal="resource" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-bold">+ ثبت منبع جدید</button>
+        <div class="card-clean rounded-2xl p-4 space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-[14px] font-semibold text-ink">فهرست کتاب، مقاله، فیلم و خرید شخصی</h2>
+            <button type="button" data-open-modal="resource" class="text-[12px] font-medium text-brand-700 hover:underline">ثبت با جزئیات کامل</button>
           </div>
 
           <form id="inlineResourceForm" class="grid grid-cols-1 sm:grid-cols-[1fr_140px_145px_auto] gap-2">
@@ -1585,10 +1718,10 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           ${filteredRes.length ? filteredRes.map((r) => `
-            <article class="card-clean rounded-3xl p-4 space-y-2.5 flex flex-col justify-between ${r.status === 'done' ? 'opacity-80' : ''}">
+            <article class="card-clean rounded-2xl p-4 space-y-2.5 flex flex-col justify-between ${r.status === 'done' ? 'opacity-80' : ''}">
               <div class="space-y-2">
                 <div class="flex items-start justify-between gap-2">
-                  <h3 class="text-[14px] font-extrabold text-ink ${r.status === 'done' ? 'line-through text-muted' : ''}">${esc(r.title)}</h3>
+                  <h3 class="text-[14px] font-semibold text-ink ${r.status === 'done' ? 'line-through text-muted' : ''}">${esc(r.title)}</h3>
                   <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-brand-50 text-brand-700 shrink-0">${esc(r.category)}</span>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap text-[11px] text-muted">
@@ -1608,7 +1741,7 @@
                 </div>
               </div>
             </article>
-          `).join('') : '<div class="md:col-span-2 card-clean rounded-3xl py-10 text-center text-[13px] text-muted">موردی در این دسته‌بندی ثبت نشده است.</div>'}
+          `).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">موردی در این دسته‌بندی ثبت نشده است.</div>'}
         </div>
       `;
     }
@@ -1620,10 +1753,10 @@
       .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
 
     return subBar + `
-      <div class="card-clean rounded-3xl p-4 space-y-3">
+      <div class="card-clean rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h2 class="text-[15px] font-extrabold text-ink">تخلیه ذهن، یادداشت مطالعه و پژوهش</h2>
+            <h2 class="text-[15px] font-semibold text-ink">تخلیه ذهن، یادداشت مطالعه و پژوهش</h2>
             <p class="text-[11px] text-muted mt-0.5">نکات کتاب‌ها، تأملات و سوالات ذهنی را اینجا ثبت کنید و در صورت نیاز به ایده تبدیل کنید.</p>
           </div>
           <button type="button" data-open-modal="mind" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-bold">+ یادداشت جدید</button>
@@ -1639,10 +1772,10 @@
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         ${filtered.length ? filtered.map((n) => `
-          <article class="card-clean rounded-3xl p-4 space-y-2.5 flex flex-col justify-between">
+          <article class="card-clean rounded-2xl p-4 space-y-2.5 flex flex-col justify-between">
             <div class="space-y-2">
               <div class="flex items-start justify-between gap-2">
-                <h3 class="text-[14px] font-extrabold text-ink">${esc(n.title)}</h3>
+                <h3 class="text-[14px] font-semibold text-ink">${esc(n.title)}</h3>
                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-brand-50 text-brand-700 shrink-0">${esc(n.tag)}</span>
               </div>
               <p class="text-[13px] text-muted leading-relaxed whitespace-pre-line">${esc(n.content)}</p>
@@ -1661,7 +1794,7 @@
               </div>
             </div>
           </article>
-        `).join('') : '<div class="md:col-span-2 card-clean rounded-3xl py-10 text-center text-[13px] text-muted">یادداشتی در این دسته وجود ندارد.</div>'}
+        `).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">یادداشتی در این دسته وجود ندارد.</div>'}
       </div>
     `;
   }
@@ -1678,9 +1811,9 @@
 
     return `
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section class="card-clean rounded-3xl p-5 space-y-4">
+        <section class="card-clean rounded-2xl p-5 space-y-4">
           <div>
-            <h2 class="text-[15px] font-extrabold text-ink">تم ظاهری و یادآورها</h2>
+            <h2 class="text-[15px] font-semibold text-ink">تم ظاهری و یادآورها</h2>
             <p class="text-[12px] text-muted mt-0.5">ظاهر محیط کار و هشدار کلاس‌ها و برنامه‌های زمان‌دار</p>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
@@ -1718,10 +1851,10 @@
           </div>
         </section>
 
-        <section class="card-clean rounded-3xl p-5 space-y-3.5">
+        <section class="card-clean rounded-2xl p-5 space-y-3.5">
           <div class="flex items-center justify-between gap-2">
             <div>
-              <h2 class="text-[15px] font-extrabold text-ink">همگام‌سازی ابری گیت‌هاب (با حریم خصوصی)</h2>
+              <h2 class="text-[15px] font-semibold text-ink">همگام‌سازی ابری گیت‌هاب (با حریم خصوصی)</h2>
               <p class="text-[12px] text-muted mt-0.5">به‌طور پیش‌فرض فقط بخش «خانواده» با گوشی همسر همگام می‌شود</p>
             </div>
             <span class="text-[11px] font-bold px-2.5 py-1 rounded-xl ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-subtle text-muted'}">${connected ? 'متصل' : 'محلی'}</span>
@@ -1729,11 +1862,11 @@
 
           <div class="grid grid-cols-2 gap-2">
             <button type="button" data-sync-scope="family" class="p-3 rounded-2xl border text-right transition-colors ${syncConfig.familyOnly ? 'border-brand-600 bg-brand-50/80' : 'border-line bg-subtle/40'}">
-              <div class="text-[12px] font-extrabold text-ink">فقط بخش خانواده (امن)</div>
+              <div class="text-[12px] font-semibold text-ink">فقط بخش خانواده (امن)</div>
               <div class="text-[10px] text-muted mt-0.5">بخش فردی و ایده‌ها کاملاً خصوصی می‌ماند</div>
             </button>
             <button type="button" data-sync-scope="full" class="p-3 rounded-2xl border text-right transition-colors ${!syncConfig.familyOnly ? 'border-brand-600 bg-brand-50/80' : 'border-line bg-subtle/40'}">
-              <div class="text-[12px] font-extrabold text-ink">همگام‌سازی کامل شخصی</div>
+              <div class="text-[12px] font-semibold text-ink">همگام‌سازی کامل شخصی</div>
               <div class="text-[10px] text-muted mt-0.5">برای همگام‌سازی گوشی و لپ‌تاپ خودتان</div>
             </button>
           </div>
@@ -1760,10 +1893,15 @@
   // --- Global Search ---
   function renderSearch() {
     const panel = document.getElementById('searchResultsPanel');
+    if (!panel) return;
     const q = (ui.searchQuery || '').trim().toLowerCase();
     if (!q) { panel.classList.add('hidden'); return; }
     panel.classList.remove('hidden');
     const hits = [];
+    (state.routines || []).forEach((r) => {
+      if ((r.title + ' ' + (r.period || '') + ' ' + (r.note || '')).toLowerCase().includes(q))
+        hits.push({ section: 'روتین', title: r.title, meta: `${r.period || 'روزانه'}${r.time ? ' · ' + r.time : ''}`, jump: 'today:day' });
+    });
     state.classes.forEach((c) => {
       if ((c.title + ' ' + (c.location || '') + ' ' + (c.note || '')).toLowerCase().includes(q))
         hits.push({ section: 'کلاس', title: c.title, meta: `${WEEKDAYS_FA[c.weekday]} · ${c.startTime}`, jump: 'today:classes' });
@@ -1818,6 +1956,7 @@
   // --- Universal Modal ---
   const MODAL_TYPES = [
     { id: 'task', label: 'کار فردی' },
+    { id: 'routine', label: 'روتین روزانه' },
     { id: 'class', label: 'کلاس هفتگی' },
     { id: 'resource', label: 'کتاب/فیلم/منبع' },
     { id: 'mind', label: 'یادداشت ذهنی' },
@@ -1827,6 +1966,26 @@
     { id: 'project', label: 'پروژه' },
     { id: 'idea', label: 'ایده' }
   ];
+
+  function openMenuDrawer(focusSearch) {
+    const drawer = document.getElementById('menuDrawer');
+    if (!drawer) return;
+    drawer.classList.remove('hidden');
+    drawer.classList.add('flex');
+    if (focusSearch) {
+      setTimeout(() => {
+        const inp = document.getElementById('globalSearchInput');
+        if (inp) inp.focus();
+      }, 60);
+    }
+  }
+
+  function closeMenuDrawer() {
+    const drawer = document.getElementById('menuDrawer');
+    if (!drawer) return;
+    drawer.classList.add('hidden');
+    drawer.classList.remove('flex');
+  }
 
   function openModal(type, editObj) {
     ui.modalMode = type || 'task';
@@ -1898,6 +2057,24 @@
         <label class="flex items-center gap-2 text-[12px] font-semibold text-ink cursor-pointer">
           <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${item && item.reminder ? ' checked' : ''} />
           <span>ارسال یادآور در ساعت انتخاب‌شده</span>
+        </label>
+      `;
+    } else if (ui.modalMode === 'routine') {
+      fields = `
+        <div><label class="${labelCls}">عنوان روتین</label><input name="title" required value="${esc(item && item.title || '')}" placeholder="مثلاً خوردن دارو، مطالعه ۲۰ دقیقه‌ای، مرور شبانه..." class="${inputCls}" /></div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="${labelCls}">بازه روز</label><select name="period" class="${inputCls}">
+            ${ROUTINE_PERIODS.map((p) => `<option value="${p}"${item && item.period === p ? ' selected' : ''}>${p}</option>`).join('')}
+          </select></div>
+          <div><label class="${labelCls}">تکرار</label><select name="repeat" class="${inputCls}">
+            ${ROUTINE_REPEATS.map((rp) => `<option value="${rp.id}"${item && item.repeat === rp.id ? ' selected' : ''}>${rp.label}</option>`).join('')}
+          </select></div>
+          <div><label class="${labelCls}">ساعت یادآور</label><input name="time" dir="ltr" type="time" value="${esc(item && item.time || '08:00')}" class="${inputCls}" /></div>
+        </div>
+        <div><label class="${labelCls}">یادداشت کوتاه (اختیاری)</label><input name="note" value="${esc(item && item.note || '')}" placeholder="نکته یا جزئیات انجام روتین..." class="${inputCls}" /></div>
+        <label class="flex items-center gap-2 text-[12px] font-semibold text-ink cursor-pointer">
+          <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${!item || item.reminder ? ' checked' : ''} />
+          <span>ارسال یادآور خودکار در ساعت انتخاب‌شده</span>
         </label>
       `;
     } else if (ui.modalMode === 'class') {
@@ -2039,6 +2216,22 @@
       return;
     }
 
+    if (e.target.closest('#openMenuDrawerBtn')) {
+      openMenuDrawer(false);
+      return;
+    }
+    if (e.target.closest('#closeMenuDrawerBtn') || e.target.id === 'menuDrawer') {
+      closeMenuDrawer();
+      return;
+    }
+    if (e.target.closest('#drawerOpenSettingsBtn')) {
+      closeMenuDrawer();
+      ui.tab = 'settings';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     const jumpBtn = e.target.closest('[data-jump]');
     if (jumpBtn) {
       const [tab, sub] = jumpBtn.getAttribute('data-jump').split(':');
@@ -2048,7 +2241,9 @@
       if (tab === 'mind' && sub) ui.mindSub = sub;
       if (tab === 'family' && sub) ui.familySub = sub;
       ui.searchQuery = '';
-      document.getElementById('globalSearchInput').value = '';
+      const sinp = document.getElementById('globalSearchInput');
+      if (sinp) sinp.value = '';
+      closeMenuDrawer();
       render();
       return;
     }
@@ -2170,7 +2365,7 @@
     const editBtn = e.target.closest('[data-edit-item]');
     if (editBtn) {
       const [kind, id] = editBtn.getAttribute('data-edit-item').split(':');
-      const map = { class: state.classes, mind: state.mindNotes, idea: state.ideas, resource: state.resources || [] };
+      const map = { class: state.classes, mind: state.mindNotes, idea: state.ideas, resource: state.resources || [], routine: state.routines || [] };
       const found = (map[kind] || []).find((x) => x.id === id);
       if (found) openModal(kind, found);
       return;
@@ -2185,6 +2380,30 @@
         persist(isFam);
         render();
         showToast('حذف شد');
+      }
+      return;
+    }
+
+    const rtBtn = e.target.closest('[data-toggle-routine]');
+    if (rtBtn) {
+      const rid = rtBtn.getAttribute('data-toggle-routine');
+      const todayKey = getTodayMeta().dateKey;
+      if (!state.routineLogs) state.routineLogs = {};
+      if (!state.routineLogs[todayKey]) state.routineLogs[todayKey] = {};
+      state.routineLogs[todayKey][rid] = !state.routineLogs[todayKey][rid];
+      persist(false);
+      render();
+      return;
+    }
+
+    const schedTodayBtn = e.target.closest('[data-schedule-today]');
+    if (schedTodayBtn) {
+      const t = state.personalTasks.find((x) => x.id === schedTodayBtn.getAttribute('data-schedule-today'));
+      if (t) {
+        t.dueDateKey = getTodayMeta().dateKey;
+        persist(false);
+        render();
+        showToast('به لیست امروز اضافه شد');
       }
       return;
     }
@@ -2340,7 +2559,7 @@
             updatedAt: Date.now(),
             familyUpdatedAt: Date.now(),
             classes: [], personalTasks: [], mindNotes: [], goals: [],
-            shopping: [], outings: [], familyTasks: [], projects: [], ideas: [], resources: [], weeklyReviews: {}
+            shopping: [], outings: [], familyTasks: [], projects: [], ideas: [], resources: [], routines: [], routineLogs: {}, weeklyReviews: {}
           };
           persist(true);
           render();
@@ -2540,6 +2759,19 @@
           done: false,
           createdAt: Date.now()
         });
+      } else if (ui.modalMode === 'routine') {
+        if (!state.routines) state.routines = [];
+        const obj = {
+          id: ui.editingId || uid('rt'),
+          title: get('title'),
+          period: get('period') || 'صبح',
+          repeat: get('repeat') || 'daily',
+          time: get('time') || '',
+          note: get('note'),
+          reminder: fd.get('reminder') === 'on'
+        };
+        if (ui.editingId) state.routines = state.routines.map((r) => (r.id === ui.editingId ? obj : r));
+        else state.routines.push(obj);
       } else if (ui.modalMode === 'class') {
         const obj = {
           id: ui.editingId || uid('cls'),
@@ -2616,10 +2848,7 @@
   });
 
   // Header & Modal controls
-  document.getElementById('desktopQuickAddBtn').addEventListener('click', () => openModal('task', null));
-  document.getElementById('mobileQuickAddBtn').addEventListener('click', () => openModal('task', null));
-  document.getElementById('headerSettingsBtn').addEventListener('click', () => { ui.tab = 'settings'; render(); });
-  document.getElementById('sidebarSettingsBtn').addEventListener('click', () => { ui.tab = 'settings'; render(); });
+  document.getElementById('mobileQuickAddBtn')?.addEventListener('click', () => openModal('task', null));
   document.getElementById('globalSearchInput').addEventListener('input', (e) => {
     ui.searchQuery = e.target.value;
     renderSearch();

@@ -25,7 +25,7 @@ public class ReminderReceiver extends BroadcastReceiver {
 
         showNotification(ctx, reqCode, title != null ? "سامان — " + title : "یادآور سامان", body != null ? body : "زمان برنامه شما فرا رسید");
 
-        if ("weekly".equals(kind) && id != null && time != null) {
+        if (("weekly".equals(kind) || "daily".equals(kind)) && id != null && time != null) {
             ReminderScheduler.scheduleSingle(ctx, reqCode, id, kind, title, body, time, weekday, dateKey, true);
         }
     }
