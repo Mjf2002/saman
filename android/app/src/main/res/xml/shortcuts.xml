@@ -4,8 +4,8 @@
         android:shortcutId="quick_task"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="کار امروز"
-        android:shortcutLongLabel="ثبت سریع کار امروز">
+        android:shortcutShortLabel="@string/shortcut_task_short"
+        android:shortcutLongLabel="@string/shortcut_task_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.saman.app"
@@ -17,8 +17,8 @@
         android:shortcutId="quick_voice"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="فرمان صوتی"
-        android:shortcutLongLabel="ثبت سریع با فرمان صوتی فارسی">
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.saman.app"
@@ -30,8 +30,8 @@
         android:shortcutId="quick_shopping"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="لیست خرید"
-        android:shortcutLongLabel="افزودن به لیست خرید">
+        android:shortcutShortLabel="@string/shortcut_shopping_short"
+        android:shortcutLongLabel="@string/shortcut_shopping_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.saman.app"
@@ -43,8 +43,8 @@
         android:shortcutId="quick_resource"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="کتاب و منبع"
-        android:shortcutLongLabel="ثبت کتاب، مقاله یا فیلم">
+        android:shortcutShortLabel="@string/shortcut_resource_short"
+        android:shortcutLongLabel="@string/shortcut_resource_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.saman.app"

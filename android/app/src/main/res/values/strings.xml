@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">سامان</string>
+    <string name="shortcut_task_short">کار امروز</string>
+    <string name="shortcut_task_long">ثبت سریع کار امروز</string>
+    <string name="shortcut_voice_short">فرمان صوتی</string>
+    <string name="shortcut_voice_long">ثبت سریع با فرمان صوتی فارسی</string>
+    <string name="shortcut_shopping_short">لیست خرید</string>
+    <string name="shortcut_shopping_long">افزودن به لیست خرید</string>
+    <string name="shortcut_resource_short">کتاب و منبع</string>
+    <string name="shortcut_resource_long">ثبت کتاب، مقاله یا فیلم</string>
+</resources>
