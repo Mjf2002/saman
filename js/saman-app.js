@@ -150,8 +150,8 @@
     return {
       theme: 'teal',
       remindersEnabled: true,
-      updatedAt: Date.now(),
-      familyUpdatedAt: Date.now(),
+      updatedAt: 0,
+      familyUpdatedAt: 0,
       classes: [
         { id: 'cls-1', title: 'سمینار فلسفه علوم اجتماعی', weekday: today.faWeekdayIndex, startTime: '10:00', endTime: '12:00', location: 'دانشکده — کلاس ۲۰۴', note: 'آماده‌سازی خلاصه فصل ۳', reminder: true },
         { id: 'cls-2', title: 'کارگاه زبان و ترجمه تخصصی', weekday: (today.faWeekdayIndex + 2) % 7, startTime: '16:30', endTime: '18:00', location: 'آنلاین', note: 'تمرین متن هفته', reminder: true }
@@ -261,7 +261,8 @@
         { id: 'bl-1', title: 'شارژ اینترنت ماهانه', amount: '۲۵۰,۰۰۰', dayOfMonth: 1, category: 'قبض و اینترنت', reminder: true, paidMonths: {} },
         { id: 'bl-2', title: 'اشتراک اپلیکیشن یا کتاب صوتی', amount: '۱۲۰,۰۰۰', dayOfMonth: 15, category: 'اشتراک دیجیتال', reminder: true, paidMonths: {} }
       ],
-      weeklyReviews: {}
+      weeklyReviews: {},
+      deletedIds: {}
     };
   }
 
@@ -857,20 +858,137 @@
     return Object.assign({ syncScope: 'full' }, state);
   }
 
-  function applyRemotePayload(remote) {
-    if (!remote || typeof remote !== 'object') return;
+  function normalizeGistId(raw) {
+    const s = String(raw || '').trim().replace(/\/+$/, '');
+    if (!s) return '';
+    if (s.includes('/')) return s.split('/').pop().split('?')[0].split('#')[0];
+    return s;
+  }
+
+  // --- Conflict-Safe Per-Item Two-Way Merge Engine (v20) ---
+  function pruneDeletedIds(delMap) {
+    const out = {};
+    const cutoff = Date.now() - (90 * 86400000);
+    Object.keys(delMap || {}).forEach((k) => {
+      const ts = Number(delMap[k]) || 0;
+      if (ts > cutoff) out[k] = ts;
+    });
+    return out;
+  }
+
+  function mergeDeletedMaps(localDel, remoteDel) {
+    const merged = {};
+    Object.keys(localDel || {}).forEach((k) => { merged[k] = Number(localDel[k]) || 0; });
+    Object.keys(remoteDel || {}).forEach((k) => {
+      const rts = Number(remoteDel[k]) || 0;
+      if (!merged[k] || rts > merged[k]) merged[k] = rts;
+    });
+    return pruneDeletedIds(merged);
+  }
+
+  function mergeCollectionById(localArr, remoteArr, localStateTs, remoteStateTs, deletedIds, forceRemoteFresh) {
+    // If local device is completely unmodified starter seed (localStateTs === 0), trust remote cleanly
+    if (forceRemoteFresh && !localStateTs && Array.isArray(remoteArr)) {
+      return remoteArr.filter((x) => x && x.id && !((deletedIds[x.id] || 0) > (x.updatedAt || x.createdAt || remoteStateTs || 0)));
+    }
+    const map = new Map();
+    const order = [];
+    const addToMap = (arr, fallbackTs, isRemote) => {
+      (Array.isArray(arr) ? arr : []).forEach((item) => {
+        if (!item || !item.id) return;
+        const itemTs = Number(item.updatedAt || item.createdAt || fallbackTs || 0);
+        const delTs = Number(deletedIds[item.id] || 0);
+        if (delTs > itemTs) return; // Deleted more recently than edited
+        if (!map.has(item.id)) {
+          map.set(item.id, { item, ts: itemTs, isRemote });
+          order.push(item.id);
+        } else {
+          const prev = map.get(item.id);
+          if (itemTs > prev.ts || (itemTs === prev.ts && isRemote && forceRemoteFresh)) {
+            map.set(item.id, { item, ts: itemTs, isRemote });
+          }
+        }
+      });
+    };
+    addToMap(remoteArr, remoteStateTs, true);
+    addToMap(localArr, localStateTs, false);
+    return order.map((id) => map.get(id).item);
+  }
+
+  function mergeNestedBoolMap(localMap, remoteMap) {
+    const out = {};
+    const keys = new Set([...Object.keys(remoteMap || {}), ...Object.keys(localMap || {})]);
+    keys.forEach((dk) => {
+      const lm = (localMap && localMap[dk]) || {};
+      const rm = (remoteMap && remoteMap[dk]) || {};
+      const dayOut = {};
+      new Set([...Object.keys(rm), ...Object.keys(lm)]).forEach((id) => {
+        dayOut[id] = Boolean(lm[id] || rm[id]);
+      });
+      out[dk] = dayOut;
+    });
+    return out;
+  }
+
+  function mergeNumericMaxMap(localMap, remoteMap) {
+    const out = {};
+    new Set([...Object.keys(remoteMap || {}), ...Object.keys(localMap || {})]).forEach((k) => {
+      out[k] = Math.max(Number(localMap && localMap[k]) || 0, Number(remoteMap && remoteMap[k]) || 0);
+    });
+    return out;
+  }
+
+  function mergeTextMap(localMap, remoteMap, preferRemote) {
+    const out = {};
+    new Set([...Object.keys(remoteMap || {}), ...Object.keys(localMap || {})]).forEach((k) => {
+      const lv = String((localMap && localMap[k]) || '').trim();
+      const rv = String((remoteMap && remoteMap[k]) || '').trim();
+      if (lv && !rv) out[k] = lv;
+      else if (rv && !lv) out[k] = rv;
+      else if (lv && rv) out[k] = preferRemote ? rv : lv;
+    });
+    return out;
+  }
+
+  function applyRemotePayload(remote, forceApply) {
+    if (!remote || typeof remote !== 'object') return false;
+    const mergedDel = mergeDeletedMaps(state.deletedIds, remote.deletedIds);
+    state.deletedIds = mergedDel;
+
+    const localFamTs = Number(state.familyUpdatedAt || 0);
+    const remoteFamTs = Number(remote.familyUpdatedAt || 0);
+    const localTs = Number(state.updatedAt || 0);
+    const remoteTs = Number(remote.updatedAt || 0);
+
     if (syncConfig.familyOnly || remote.syncScope === 'family_only') {
-      if ((remote.familyUpdatedAt || 0) >= (state.familyUpdatedAt || 0)) {
-        if (Array.isArray(remote.shopping)) state.shopping = remote.shopping;
-        if (Array.isArray(remote.outings)) state.outings = remote.outings;
-        if (Array.isArray(remote.familyTasks)) state.familyTasks = remote.familyTasks;
-        state.familyUpdatedAt = remote.familyUpdatedAt || Date.now();
-      }
-    } else if ((remote.updatedAt || 0) >= (state.updatedAt || 0)) {
-      state = Object.assign(buildDefaultData(), remote);
+      state.shopping = mergeCollectionById(state.shopping, remote.shopping, localFamTs, remoteFamTs, mergedDel, forceApply);
+      state.outings = mergeCollectionById(state.outings, remote.outings, localFamTs, remoteFamTs, mergedDel, forceApply);
+      state.familyTasks = mergeCollectionById(state.familyTasks, remote.familyTasks, localFamTs, remoteFamTs, mergedDel, forceApply);
+      state.familyUpdatedAt = Math.max(localFamTs, remoteFamTs, Date.now());
+    } else {
+      const collections = [
+        'classes', 'personalTasks', 'routines', 'mindNotes', 'ideas',
+        'resources', 'goals', 'projects', 'shopping', 'outings', 'familyTasks', 'bills'
+      ];
+      collections.forEach((col) => {
+        if (Array.isArray(remote[col]) || Array.isArray(state[col])) {
+          state[col] = mergeCollectionById(state[col], remote[col], localTs, remoteTs, mergedDel, forceApply);
+        }
+      });
+      state.routineLogs = mergeNestedBoolMap(state.routineLogs, remote.routineLogs);
+      state.focusLogs = mergeNumericMaxMap(state.focusLogs, remote.focusLogs);
+      const preferRemote = forceApply || remoteTs >= localTs;
+      state.dailyReflections = mergeTextMap(state.dailyReflections, remote.dailyReflections, preferRemote);
+      state.weeklyReviews = mergeTextMap(state.weeklyReviews, remote.weeklyReviews, preferRemote);
+      if (preferRemote && remote.theme) state.theme = remote.theme;
+      if (preferRemote && typeof remote.remindersEnabled === 'boolean') state.remindersEnabled = remote.remindersEnabled;
+      state.updatedAt = Math.max(localTs, remoteTs);
+      state.familyUpdatedAt = Math.max(localFamTs, remoteFamTs);
       applyTheme();
     }
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    syncNativeReminders();
+    return true;
   }
 
   async function createSyncGist(token) {
@@ -902,24 +1020,47 @@
     }
   }
 
-  async function pullFromGist(silent) {
+  async function pullFromGist(silent, forceApply) {
     if (!syncConfig.token || !syncConfig.gistId) return false;
+    const cleanId = normalizeGistId(syncConfig.gistId);
+    if (cleanId !== syncConfig.gistId) { syncConfig.gistId = cleanId; saveSyncConfig(); }
     try {
-      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(syncConfig.gistId)}`, {
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(cleanId)}`, {
+        cache: 'no-store',
         headers: {
           Authorization: `Bearer ${syncConfig.token}`,
           Accept: 'application/vnd.github+json'
         }
       });
-      if (!res.ok) throw new Error('دریافت اطلاعات از گیت‌هاب ناموفق بود');
-      const json = await res.json();
-      const file = (json.files && (json.files['saman-family-data.json'] || json.files['saman-life-data.json']));
-      if (file && file.content) {
-        applyRemotePayload(JSON.parse(file.content));
+      if (!res.ok) {
+        if (res.status === 401) throw new Error('توکن گیت‌هاب نامعتبر یا منقضی است (401)');
+        if (res.status === 403) throw new Error('توکن دسترسی gist ندارد یا محدود شده است (403)');
+        if (res.status === 404) throw new Error('شناسه Gist پیدا نشد — شناسه را بررسی کنید (404)');
+        throw new Error(`خطای گیت‌هاب (${res.status})`);
       }
+      const json = await res.json();
+      const files = json.files || {};
+      // Auto-detect full workspace file when connecting to an existing Gist or in full mode
+      let file = null;
+      if (!syncConfig.familyOnly) {
+        file = files['saman-life-data.json'] || files['saman-family-data.json'];
+      } else if (forceApply && files['saman-life-data.json'] && !files['saman-family-data.json']) {
+        syncConfig.familyOnly = false;
+        file = files['saman-life-data.json'];
+      } else {
+        file = files['saman-family-data.json'] || files['saman-life-data.json'];
+      }
+      if (!file || !file.content) {
+        throw new Error('فایل داده سامان در این Gist پیدا نشد');
+      }
+      const remoteObj = JSON.parse(file.content);
+      if (forceApply && remoteObj && remoteObj.syncScope === 'full') {
+        syncConfig.familyOnly = false;
+      }
+      applyRemotePayload(remoteObj, Boolean(forceApply));
       syncConfig.lastSync = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
       saveSyncConfig();
-      if (!silent) showToast(syncConfig.familyOnly ? 'بخش خانواده همگام‌سازی شد' : 'اطلاعات کامل همگام‌سازی شد');
+      if (!silent) showToast(syncConfig.familyOnly ? 'بخش خانواده از گیت‌هاب دریافت شد' : 'اطلاعات کامل از گیت‌هاب دریافت شد');
       render();
       return true;
     } catch (err) {
@@ -928,11 +1069,37 @@
     }
   }
 
+  let syncInFlight = false;
+  let lastPullTs = 0;
+
   async function pushToGist(silent) {
-    if (!syncConfig.token || !syncConfig.gistId) return false;
+    if (!syncConfig.token || !syncConfig.gistId || syncInFlight) return false;
+    const cleanId = normalizeGistId(syncConfig.gistId);
     const filename = syncConfig.familyOnly ? 'saman-family-data.json' : 'saman-life-data.json';
+    syncInFlight = true;
     try {
-      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(syncConfig.gistId)}`, {
+      // Pull & merge remote changes first so simultaneous edits from another device are NEVER overwritten
+      try {
+        const getRes = await fetch(`https://api.github.com/gists/${encodeURIComponent(cleanId)}`, {
+          cache: 'no-store',
+          headers: {
+            Authorization: `Bearer ${syncConfig.token}`,
+            Accept: 'application/vnd.github+json'
+          }
+        });
+        if (getRes.ok) {
+          const gJson = await getRes.json();
+          const gFiles = gJson.files || {};
+          const rFile = syncConfig.familyOnly
+            ? (gFiles['saman-family-data.json'] || gFiles['saman-life-data.json'])
+            : (gFiles['saman-life-data.json'] || gFiles['saman-family-data.json']);
+          if (rFile && rFile.content) {
+            applyRemotePayload(JSON.parse(rFile.content), false);
+          }
+        }
+      } catch (e) {}
+
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(cleanId)}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${syncConfig.token}`,
@@ -944,14 +1111,18 @@
         })
       });
       if (!res.ok) throw new Error('ارسال اطلاعات ناموفق بود');
+      lastPullTs = Date.now();
       syncConfig.lastSync = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
       saveSyncConfig();
       updateSyncIndicators();
-      if (!silent) showToast(syncConfig.familyOnly ? 'بخش خانواده با گیت‌هاب همگام شد' : 'کل برنامه با گیت‌هاب همگام شد');
+      render();
+      if (!silent) showToast(syncConfig.familyOnly ? 'بخش خانواده ادغام و همگام شد' : 'کل برنامه ادغام و با گیت‌هاب همگام شد');
       return true;
     } catch (err) {
       if (!silent) showToast('خطا در اتصال به گیت‌هاب؛ تغییرات محلی ذخیره شد');
       return false;
+    } finally {
+      syncInFlight = false;
     }
   }
 
@@ -3213,6 +3384,8 @@
       const [col, id] = delBtn.getAttribute('data-delete-item').split(':');
       if (Array.isArray(state[col])) {
         state[col] = state[col].filter((x) => x.id !== id);
+        if (!state.deletedIds) state.deletedIds = {};
+        state.deletedIds[id] = Date.now();
         const isFam = col === 'shopping' || col === 'outings' || col === 'familyTasks';
         persist(isFam);
         render();
@@ -3322,7 +3495,7 @@
       const [pid, tid] = pTaskBtn.getAttribute('data-toggle-proj-task').split(':');
       const p = state.projects.find((x) => x.id === pid);
       const t = p && (p.tasks || []).find((x) => x.id === tid);
-      if (t) { t.done = !t.done; persist(false); render(); }
+      if (t) { t.done = !t.done; t.updatedAt = Date.now(); persist(false); render(); }
       return;
     }
 
@@ -3414,7 +3587,7 @@
 
     if (e.target.closest('#connectGistBtn')) {
       const token = (document.getElementById('syncTokenInput').value || '').trim();
-      const gistId = (document.getElementById('syncGistInput').value || '').trim();
+      const gistId = normalizeGistId(document.getElementById('syncGistInput').value || '');
       if (!token) { showToast('لطفاً توکن گیت‌هاب را وارد کنید'); return; }
       try {
         if (!gistId) {
@@ -3424,8 +3597,8 @@
           syncConfig.token = token;
           syncConfig.gistId = gistId;
           saveSyncConfig();
-          await pullFromGist(true);
-          await pushToGist(false);
+          const ok = await pullFromGist(false, true);
+          if (!ok) return;
         }
         render();
       } catch (err) {}
@@ -3433,7 +3606,7 @@
     }
 
     if (e.target.closest('#pullGistBtn')) {
-      await pullFromGist(false);
+      await pullFromGist(false, true);
       return;
     }
   });
@@ -3548,7 +3721,8 @@
           dueDateKey: jalaliToDateKey(jy, jm, jd),
           time: get('time'),
           reminder: fd.get('reminder') === 'on',
-          extraReminders: (ui.modalExtraReminders || []).slice()
+          extraReminders: (ui.modalExtraReminders || []).slice(),
+          updatedAt: Date.now()
         };
         if (ui.editingId) {
           state.personalTasks = state.personalTasks.map((t) => (t.id === ui.editingId ? Object.assign({}, t, patch) : t));
@@ -3567,7 +3741,8 @@
           time: get('time') || '',
           note: get('note'),
           reminder: fd.get('reminder') === 'on',
-          extraReminders: (ui.modalExtraReminders || []).slice()
+          extraReminders: (ui.modalExtraReminders || []).slice(),
+          updatedAt: Date.now()
         };
         if (ui.editingId) state.routines = state.routines.map((r) => (r.id === ui.editingId ? obj : r));
         else state.routines.push(obj);
@@ -3581,7 +3756,8 @@
           location: get('location'),
           note: get('note'),
           reminder: fd.get('reminder') === 'on',
-          extraReminders: (ui.modalExtraReminders || []).slice()
+          extraReminders: (ui.modalExtraReminders || []).slice(),
+          updatedAt: Date.now()
         };
         if (ui.editingId) state.classes = state.classes.map((c) => (c.id === ui.editingId ? obj : c));
         else state.classes.push(obj);
@@ -3597,7 +3773,8 @@
           link: get('link'),
           progressCurrent: Number(get('progressCurrent')) || 0,
           progressTotal: Number(get('progressTotal')) || 0,
-          note: get('note')
+          note: get('note'),
+          updatedAt: Date.now()
         };
         if (ui.editingId) state.resources = state.resources.map((r) => (r.id === ui.editingId ? obj : r));
         else state.resources.unshift(obj);
@@ -4867,6 +5044,14 @@
 
   setInterval(checkDueReminders, 30000);
   if (syncConfig.token && syncConfig.gistId) {
-    pullFromGist(true).catch(() => {});
+    pullFromGist(true, false).catch(() => {});
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && syncConfig.token && syncConfig.gistId) {
+      if (Date.now() - lastPullTs > 20000 && !syncInFlight) {
+        lastPullTs = Date.now();
+        pullFromGist(true, false).catch(() => {});
+      }
+    }
+  });
 })();
