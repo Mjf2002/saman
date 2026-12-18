@@ -33,7 +33,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/saman.css?v=15" />
+  <link rel="stylesheet" href="css/saman.css?v=16" />
 </head>
 <body class="min-h-screen pb-20 lg:pb-10">
   <div class="w-full max-w-2xl mx-auto px-4 sm:px-5" style="margin-left:auto;margin-right:auto;">
@@ -204,6 +204,64 @@
     </div>
   </div>
 
+  <!-- FULL-SCREEN PRO NOTE EDITOR -->
+  <div id="noteEditorModal" class="fixed inset-0 z-50 hidden flex-col bg-canvas">
+    <div class="sticky top-0 z-10 bg-surface/95 backdrop-blur-md border-b border-line px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="closeNoteEditorBtn" type="button" aria-label="بازگشت" class="w-9 h-9 rounded-xl bg-subtle text-ink hover:bg-brand-50 flex items-center justify-center shrink-0">
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+        <span id="noteEdStats" class="text-[11px] text-muted truncate">۰ کلمه</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="noteEdTogglePreviewBtn" type="button" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-brand-50 hover:text-brand-700 text-[12px] font-medium">پیش‌نمایش</button>
+        <button id="noteEdToTaskBtn" type="button" title="ذخیره و ایجاد کار امروز" class="h-9 px-3 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[12px] font-semibold">+ کار</button>
+        <button id="saveNoteEditorBtn" type="button" class="h-9 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-semibold">ذخیره</button>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto">
+      <div class="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 flex flex-col gap-3 min-h-full">
+        <input id="noteEdTitle" type="text" placeholder="عنوان یادداشت..." class="w-full bg-transparent text-[20px] sm:text-[22px] font-bold text-ink placeholder:text-muted/60 focus:outline-none" />
+
+        <div class="space-y-2">
+          <button id="noteEdToggleMetaBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-line text-[11px] font-medium text-brand-700 hover:bg-brand-50 max-w-full">
+            <i data-lucide="hash" class="w-3.5 h-3.5 shrink-0"></i>
+            <span id="noteEdMetaSummary" class="truncate">افزودن #برچسب و منبع</span>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 shrink-0 text-muted"></i>
+          </button>
+
+          <div id="noteEdMetaPanel" class="hidden card-clean rounded-2xl p-3.5 space-y-3">
+            <div class="space-y-1.5">
+              <label class="block text-[11px] font-semibold text-muted">برچسب‌ها (با ویرگول یا # جدا کنید)</label>
+              <input id="noteEdTags" type="text" placeholder="مثلاً پژوهش، فلسفه-علم، سمینار" class="w-full h-9 bg-subtle/70 border border-line rounded-xl px-3 text-[12px] text-ink focus:outline-none focus:bg-surface" />
+              <div id="noteEdTagChips" class="flex gap-1.5 flex-wrap pt-0.5"></div>
+            </div>
+            <div class="space-y-1.5">
+              <label class="block text-[11px] font-semibold text-muted">اتصال به کتاب، مقاله یا منبع (اختیاری)</label>
+              <select id="noteEdResource" class="w-full h-9 bg-subtle/70 border border-line rounded-xl px-3 text-[12px] text-ink focus:outline-none focus:bg-surface"></select>
+            </div>
+          </div>
+        </div>
+
+        <textarea id="noteEdContent" placeholder="شروع به نوشتن کنید... برای چک‌لیست از دکمه ☑ در نوار پایین استفاده کنید" class="w-full flex-1 min-h-[52vh] bg-transparent text-[15px] text-ink leading-8 placeholder:text-muted/60 focus:outline-none resize-none"></textarea>
+        <div id="noteEdPreviewPane" class="hidden flex-1 min-h-[52vh] text-[15px] text-ink leading-8 space-y-2 pb-8"></div>
+      </div>
+    </div>
+
+    <div class="sticky bottom-0 z-10 bg-surface/95 backdrop-blur-md border-t border-line px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div class="w-full max-w-2xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <button type="button" data-md-fmt="check" class="h-9 px-3 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[12px] font-semibold shrink-0 flex items-center gap-1"><span>☑</span><span>چک‌لیست</span></button>
+        <button type="button" data-md-fmt="heading" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-brand-50 text-[12px] font-bold shrink-0">تیتر</button>
+        <button type="button" data-md-fmt="bold" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-brand-50 text-[12px] font-bold shrink-0">بولد</button>
+        <button type="button" data-md-fmt="bullet" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-brand-50 text-[12px] font-medium shrink-0">• لیست</button>
+        <button type="button" data-md-fmt="quote" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-brand-50 text-[12px] font-medium shrink-0">❝ نقل‌قول</button>
+        <button type="button" data-md-fmt="code" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-brand-50 text-[12px] font-medium shrink-0">کد</button>
+        <button type="button" data-md-fmt="hr" class="h-9 px-3 rounded-xl bg-subtle text-ink hover:bg-brand-50 text-[12px] font-medium shrink-0">خط جداکننده</button>
+      </div>
+    </div>
+  </div>
+
   <!-- VOICE COMMAND MODAL -->
   <div id="voiceModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-[#121A17]/50 backdrop-blur-[2px] p-0 sm:p-4">
     <div class="bg-surface w-full max-w-md rounded-t-[28px] sm:rounded-[28px] border border-line p-5 space-y-4 modal-enter">
@@ -252,6 +310,6 @@
   <!-- TOAST -->
   <div id="toastEl" class="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-[#1B2421] text-white text-[13px] font-semibold shadow-lg"></div>
   <script>window.SAMAN_PWA_MODE = true;</script>
-  <script src="js/saman-app.js?v=15"></script>
+  <script src="js/saman-app.js?v=16"></script>
 </body>
 </html>

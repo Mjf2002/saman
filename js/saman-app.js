@@ -2194,6 +2194,7 @@
                   </div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" data-mind-to-task="${n.id}" title="ایجاد کار از این یادداشت" class="h-8 px-2 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[11px] font-medium">+ کار</button>
                   <button type="button" data-export-note-md="${n.id}" title="دانلود Markdown برای Obsidian" class="w-8 h-8 rounded-xl bg-subtle text-muted hover:text-brand-700 flex items-center justify-center"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>
                   <button type="button" data-edit-item="mind:${n.id}" title="ویرایش" class="w-8 h-8 rounded-xl bg-subtle text-ink flex items-center justify-center"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
                   <button type="button" data-delete-item="mindNotes:${n.id}" title="حذف" class="w-8 h-8 rounded-xl text-muted hover:text-rose-600 flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
@@ -2220,9 +2221,10 @@
                 <div class="text-[13px] text-muted leading-relaxed space-y-1.5">${renderNoteMarkdown(n.id, n.content)}</div>
               </div>
               <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-line/70 flex-wrap">
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" data-mind-to-task="${n.id}" title="ایجاد کار از این یادداشت" class="h-7 px-2.5 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 text-[11px] font-semibold">+ کار</button>
+                  <button type="button" data-mind-to-idea="${n.id}" class="h-7 px-2 rounded-lg bg-slateIndigo-50 text-slateIndigo-700 hover:bg-slateIndigo-100 text-[11px] font-medium">ایده</button>
                   <button type="button" data-export-note-md="${n.id}" title="دانلود Markdown برای Obsidian" class="h-7 px-2 rounded-lg bg-subtle text-ink hover:bg-brand-50 hover:text-brand-700 text-[11px] font-medium inline-flex items-center gap-1"><i data-lucide="download" class="w-3 h-3"></i><span>MD</span></button>
-                  <button type="button" data-mind-to-idea="${n.id}" class="h-7 px-2 rounded-lg bg-slateIndigo-50 text-slateIndigo-700 hover:bg-slateIndigo-100 text-[11px] font-medium">تبدیل به ایده</button>
                 </div>
                 <div class="flex items-center gap-1">
                   <button type="button" data-edit-item="mind:${n.id}" title="ویرایش" class="w-7 h-7 rounded-lg bg-subtle text-ink flex items-center justify-center"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
@@ -2440,6 +2442,11 @@
   }
 
   function openModal(type, editObj, prefillObj) {
+    if (type === 'mind') {
+      closeModal();
+      openNoteEditor(editObj || null, prefillObj || null);
+      return;
+    }
     ui.prefillTime = (type === 'timedTask' && !editObj);
     ui.modalMode = (type === 'timedTask') ? 'task' : (type || 'task');
     ui.editingId = editObj ? editObj.id : null;
@@ -3682,35 +3689,67 @@
       .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-subtle text-ink text-[11px]" dir="ltr">$1</code>');
   }
 
-  function renderNoteMarkdown(noteId, rawContent) {
-    const lines = String(rawContent || '').split('\n');
+  function parseChecklistLine(line) {
+    const s = String(line || '');
+    // Match RTL-friendly unicode checkboxes (☐ / ☑ / ✓) OR standard markdown (- [ ] / - [x] / [ ] / [])
+    const uMatch = s.match(/^\s*([☐☑✓])\s*(.*)$/);
+    if (uMatch) return { done: uMatch[1] !== '☐', text: uMatch[2] };
+    const mMatch = s.match(/^\s*(?:[-*•]\s*)?\[\s*([xX✓]?)\s*\]\s*(.*)$/);
+    if (mMatch) return { done: Boolean(mMatch[1]), text: mMatch[2] };
+    return null;
+  }
+
+  function toggleChecklistLineText(line) {
+    const s = String(line || '');
+    if (/^\s*☐/.test(s)) return s.replace(/^(\s*)☐/, '$1☑');
+    if (/^\s*[☑✓]/.test(s)) return s.replace(/^(\s*)[☑✓]/, '$1☐');
+    if (/^\s*(?:[-*•]\s*)?\[\s*\]/.test(s)) return s.replace(/\[\s*\]/, '[x]');
+    if (/^\s*(?:[-*•]\s*)?\[\s*[xX✓]\s*\]/.test(s)) return s.replace(/\[\s*[xX✓]\s*\]/, '[ ]');
+    return s;
+  }
+
+  function renderNoteMarkdown(noteId, rawContent, previewOnly) {
+    const lines = String(rawContent || '').replace(/\r\n/g, '\n').split('\n');
     return lines.map((line, idx) => {
       const trimmed = line.trim();
-      if (!trimmed) return '<div class="h-1"></div>';
-      const chk = line.match(/^\s*[-*]\s*\[([ xX])\]\s*(.*)$/);
+      if (!trimmed) return '<div class="h-1.5"></div>';
+      const chk = parseChecklistLine(line);
       if (chk) {
-        const isDone = chk[1].toLowerCase() === 'x';
         return `
-          <button type="button" data-note-check="${noteId}:${idx}" class="w-full text-right flex items-start gap-2 py-0.5 hover:text-ink transition-colors">
-            <span class="w-4 h-4 mt-0.5 rounded border flex items-center justify-center shrink-0 ${isDone ? 'bg-brand-600 border-brand-600 text-white' : 'border-brand-600/50 bg-surface'}">${isDone ? '✓' : ''}</span>
-            <span class="${isDone ? 'line-through opacity-70' : 'text-ink'}">${formatInlineMd(esc(chk[2]))}</span>
-          </button>
+          <div class="flex items-start justify-between gap-2 py-0.5 group">
+            <button type="button" ${previewOnly ? `data-editor-preview-check="${idx}"` : `data-note-check="${noteId}:${idx}"`} class="flex-1 text-right flex items-start gap-2 hover:text-ink transition-colors min-w-0">
+              <span class="w-4 h-4 mt-0.5 rounded-md border flex items-center justify-center shrink-0 text-[10px] font-bold transition-colors ${chk.done ? 'bg-brand-600 border-brand-600 text-white' : 'border-brand-600/55 bg-surface'}">${chk.done ? '✓' : ''}</span>
+              <span class="break-words ${chk.done ? 'line-through opacity-65' : 'text-ink'}">${formatInlineMd(esc(chk.text || 'مورد بدون عنوان'))}</span>
+            </button>
+            ${(!previewOnly && !chk.done && chk.text) ? `<button type="button" data-note-item-to-task="${noteId}:${idx}" title="تبدیل این مورد به کار امروز" class="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md bg-subtle hover:bg-brand-50 text-muted hover:text-brand-700 font-medium">+ کار</button>` : ''}
+          </div>
         `;
+      }
+      if (/^---+$/.test(trimmed)) {
+        return '<div class="border-t border-line/80 my-2"></div>';
       }
       const hMatch = line.match(/^\s*#{1,3}\s+(.*)$/);
       if (hMatch) {
-        return `<div class="text-[13px] font-semibold text-ink pt-1">${formatInlineMd(esc(hMatch[1]))}</div>`;
+        return `<div class="text-[14px] font-bold text-ink pt-1.5">${formatInlineMd(esc(hMatch[1]))}</div>`;
       }
       const qMatch = line.match(/^\s*>\s?(.*)$/);
       if (qMatch) {
-        return `<div class="border-r-2 border-brand-600/50 bg-subtle/50 pr-2.5 pl-2 py-1 rounded-l-lg text-[12px] text-ink/90">${formatInlineMd(esc(qMatch[1]))}</div>`;
+        return `<div class="border-r-2 border-brand-600/60 bg-subtle/60 pr-2.5 pl-2 py-1.5 rounded-l-xl text-[12px] text-ink/90">${formatInlineMd(esc(qMatch[1]))}</div>`;
       }
       const bMatch = line.match(/^\s*[-*•]\s+(.*)$/);
       if (bMatch) {
-        return `<div class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-brand-600/70 mt-2 shrink-0"></span><span>${formatInlineMd(esc(bMatch[1]))}</span></div>`;
+        return `<div class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-brand-600/75 mt-2 shrink-0"></span><span class="break-words">${formatInlineMd(esc(bMatch[1]))}</span></div>`;
       }
-      return `<div>${formatInlineMd(esc(line))}</div>`;
+      return `<div class="break-words">${formatInlineMd(esc(line))}</div>`;
     }).join('');
+  }
+
+  function normalizeObsidianBody(rawContent) {
+    return String(rawContent || '').replace(/\r\n/g, '\n').split('\n').map((line) => {
+      if (/^\s*☐\s*/.test(line)) return line.replace(/^\s*☐\s*/, '- [ ] ');
+      if (/^\s*[☑✓]\s*/.test(line)) return line.replace(/^\s*[☑✓]\s*/, '- [x] ');
+      return line;
+    }).join('\n');
   }
 
   function buildObsidianNoteMd(n) {
@@ -3726,7 +3765,7 @@
       `tags: [${tags.map((t) => `"${t}"`).join(', ')}]`
     ];
     if (resObj) lines.push(`source: "${String(resObj.title).replace(/"/g, '\\"')}"`);
-    lines.push('---', '', `# ${n.title || 'یادداشت'}`, '', n.content || '', '');
+    lines.push('---', '', `# ${n.title || 'یادداشت'}`, '', normalizeObsidianBody(n.content || ''), '');
     return lines.join('\n');
   }
 
@@ -3739,27 +3778,178 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
+  // --- Full-Screen Distraction-Free Pro Note Editor ---
+  const noteEditorState = { editingId: null, preview: false, metaOpen: false };
+
+  function updateNoteEditorStats() {
+    const ta = document.getElementById('noteEdContent');
+    const statsEl = document.getElementById('noteEdStats');
+    if (!ta || !statsEl) return;
+    const txt = ta.value.trim();
+    const words = txt ? txt.split(/\s+/).length : 0;
+    const checks = ta.value.split('\n').filter((l) => parseChecklistLine(l)).length;
+    statsEl.textContent = checks > 0 ? `${fmt(words)} کلمه · ${fmt(checks)} چک‌لیست` : `${fmt(words)} کلمه`;
+  }
+
+  function renderNoteEditorPreview() {
+    const pv = document.getElementById('noteEdPreviewPane');
+    const ta = document.getElementById('noteEdContent');
+    if (!pv || !ta) return;
+    pv.innerHTML = ta.value.trim()
+      ? renderNoteMarkdown(noteEditorState.editingId || 'preview', ta.value, true)
+      : '<div class="text-muted text-[13px]">هنوز متنی ننوشته‌اید...</div>';
+  }
+
+  function openNoteEditor(editObj, prefillObj) {
+    const modal = document.getElementById('noteEditorModal');
+    if (!modal) return;
+    const srcObj = editObj || prefillObj || null;
+    noteEditorState.editingId = editObj ? editObj.id : null;
+    noteEditorState.preview = false;
+    noteEditorState.metaOpen = false;
+
+    const titleEl = document.getElementById('noteEdTitle');
+    const tagsEl = document.getElementById('noteEdTags');
+    const resEl = document.getElementById('noteEdResource');
+    const taEl = document.getElementById('noteEdContent');
+    const chipsEl = document.getElementById('noteEdTagChips');
+    const metaPanel = document.getElementById('noteEdMetaPanel');
+    const metaSummary = document.getElementById('noteEdMetaSummary');
+    const pvPane = document.getElementById('noteEdPreviewPane');
+    const modeBtn = document.getElementById('noteEdTogglePreviewBtn');
+    const toTaskBtn = document.getElementById('noteEdToTaskBtn');
+
+    const curTags = srcObj ? getNoteTags(srcObj) : (ui.mindTagFilter && ui.mindTagFilter !== 'همه' ? [ui.mindTagFilter] : []);
+    const curResId = (srcObj && srcObj.resourceId) || ui.pendingNoteResourceId || '';
+
+    if (titleEl) titleEl.value = (srcObj && srcObj.title) || '';
+    if (tagsEl) tagsEl.value = curTags.join('، ');
+    if (taEl) {
+      taEl.value = (srcObj && srcObj.content) || '';
+      taEl.classList.remove('hidden');
+    }
+    if (pvPane) pvPane.classList.add('hidden');
+    if (modeBtn) modeBtn.textContent = 'پیش‌نمایش';
+    if (metaPanel) metaPanel.classList.add('hidden');
+
+    if (resEl) {
+      resEl.innerHTML = '<option value="">بدون اتصال به منبع</option>' +
+        (state.resources || []).map((r) => `<option value="${r.id}"${curResId === r.id ? ' selected' : ''}>${esc(r.title)} (${esc(r.category)})</option>`).join('');
+    }
+    if (chipsEl) {
+      const existingTags = Array.from(new Set([
+        ...MIND_TAGS,
+        ...(state.mindNotes || []).flatMap((n) => getNoteTags(n))
+      ])).slice(0, 14);
+      chipsEl.innerHTML = existingTags.map((t) =>
+        `<button type="button" data-ed-add-tag="${esc(t)}" class="px-2.5 py-1 rounded-full bg-subtle hover:bg-brand-50 hover:text-brand-700 text-[11px] font-medium text-muted">+ #${esc(t)}</button>`
+      ).join('');
+    }
+    if (metaSummary) {
+      const tagPreview = curTags.length ? curTags.map((t) => '#' + t).join(' ') : 'افزودن #برچسب و منبع';
+      metaSummary.textContent = tagPreview;
+    }
+    if (toTaskBtn) toTaskBtn.classList.remove('hidden');
+
+    updateNoteEditorStats();
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    if (window.lucide) lucide.createIcons();
+    setTimeout(() => {
+      if (srcObj && srcObj.title && taEl) taEl.focus();
+      else if (titleEl) titleEl.focus();
+    }, 100);
+  }
+
+  function closeNoteEditor() {
+    const modal = document.getElementById('noteEditorModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    noteEditorState.editingId = null;
+    ui.pendingNoteResourceId = '';
+  }
+
+  function saveNoteFromEditor() {
+    const title = (document.getElementById('noteEdTitle')?.value || '').trim();
+    const content = (document.getElementById('noteEdContent')?.value || '').trim();
+    const tagsRaw = (document.getElementById('noteEdTags')?.value || '').trim();
+    const resId = (document.getElementById('noteEdResource')?.value || '').trim();
+    if (!title && !content) {
+      showToast('عنوان یا متن یادداشت را وارد کنید');
+      return;
+    }
+    const finalTitle = title || (content.split('\n')[0].replace(/^[#>*\-☐☑\s]+/, '').slice(0, 48) || 'یادداشت جدید');
+    const parsedTags = parseTagsInput(tagsRaw, content);
+    const primaryTag = parsedTags[0] || 'یادداشت';
+    const nowTs = Date.now();
+
+    if (noteEditorState.editingId) {
+      state.mindNotes = state.mindNotes.map((n) =>
+        n.id === noteEditorState.editingId
+          ? Object.assign({}, n, { title: finalTitle, tag: primaryTag, tags: parsedTags, resourceId: resId, content, updatedAt: nowTs })
+          : n
+      );
+      showToast('یادداشت به‌روزرسانی شد');
+    } else {
+      state.mindNotes.unshift({
+        id: uid('mn'),
+        title: finalTitle,
+        tag: primaryTag,
+        tags: parsedTags,
+        resourceId: resId,
+        content,
+        pinned: false,
+        createdAt: nowTs,
+        updatedAt: nowTs
+      });
+      showToast('یادداشت ذخیره شد');
+    }
+    persist(false);
+    closeNoteEditor();
+    render();
+  }
+
   function insertMdFormatting(fmtType) {
-    const ta = document.getElementById('mindContentTextarea');
+    const ta = document.getElementById('noteEdContent') || document.getElementById('mindContentTextarea');
     if (!ta) return;
-    const start = ta.selectionStart || 0;
-    const end = ta.selectionEnd || 0;
+    if (noteEditorState.preview) {
+      noteEditorState.preview = false;
+      ta.classList.remove('hidden');
+      const pv = document.getElementById('noteEdPreviewPane');
+      if (pv) pv.classList.add('hidden');
+      const mb = document.getElementById('noteEdTogglePreviewBtn');
+      if (mb) mb.textContent = 'پیش‌نمایش';
+    }
+    const start = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
+    const end = ta.selectionEnd != null ? ta.selectionEnd : ta.value.length;
     const val = ta.value;
     const sel = val.slice(start, end);
+    const needsNl = start > 0 && val[start - 1] !== '\n' ? '\n' : '';
     let insert = '';
     if (fmtType === 'bold') insert = `**${sel || 'متن مهم'}**`;
-    else if (fmtType === 'heading') insert = `\n## ${sel || 'عنوان بخش'}\n`;
-    else if (fmtType === 'bullet') insert = `\n- ${sel || 'نکته کلیدی'}`;
-    else if (fmtType === 'check') insert = `\n- [ ] ${sel || 'مورد قابل پیگیری'}`;
-    else if (fmtType === 'quote') insert = `\n> ${sel || 'نقل‌قول یا نکته برگزیده'}`;
+    else if (fmtType === 'heading') insert = `${needsNl}## ${sel || 'عنوان بخش'}`;
+    else if (fmtType === 'bullet') insert = `${needsNl}- ${sel || ''}`;
+    else if (fmtType === 'check') insert = `${needsNl}☐ ${sel || ''}`;
+    else if (fmtType === 'quote') insert = `${needsNl}> ${sel || ''}`;
+    else if (fmtType === 'code') insert = `\`${sel || 'عبارت'}\``;
+    else if (fmtType === 'hr') insert = `${needsNl}---\n`;
     ta.value = val.slice(0, start) + insert + val.slice(end);
     ta.focus();
     const pos = start + insert.length;
     ta.setSelectionRange(pos, pos);
+    updateNoteEditorStats();
   }
 
   // Pro Notes interactive event handlers
   document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'noteEdContent') { updateNoteEditorStats(); return; }
+    if (e.target && e.target.id === 'noteEdTags') {
+      const sum = document.getElementById('noteEdMetaSummary');
+      const cur = e.target.value.trim() ? parseTagsInput(e.target.value, '') : [];
+      if (sum) sum.textContent = cur.length ? cur.map((x) => '#' + x).join(' ') : 'افزودن #برچسب و منبع';
+      return;
+    }
     if (e.target && e.target.id === 'mindSearchInput') {
       const pos = e.target.selectionStart;
       ui.mindSearch = e.target.value;
@@ -3816,15 +4006,115 @@
       const idx = parseInt(idxStr, 10);
       const note = (state.mindNotes || []).find((n) => n.id === nid);
       if (note && !isNaN(idx)) {
-        const lines = String(note.content || '').split('\n');
+        const lines = String(note.content || '').replace(/\r\n/g, '\n').split('\n');
         if (lines[idx] !== undefined) {
-          if (/\[ \]/.test(lines[idx])) lines[idx] = lines[idx].replace(/\[ \]/, '[x]');
-          else if (/\[[xX]\]/.test(lines[idx])) lines[idx] = lines[idx].replace(/\[[xX]\]/, '[ ]');
+          lines[idx] = toggleChecklistLineText(lines[idx]);
           note.content = lines.join('\n');
           note.updatedAt = Date.now();
           persist(false);
           render();
         }
+      }
+      return;
+    }
+
+    const pvChk = e.target.closest('[data-editor-preview-check]');
+    if (pvChk) {
+      const idx = parseInt(pvChk.getAttribute('data-editor-preview-check'), 10);
+      const ta = document.getElementById('noteEdContent');
+      if (ta && !isNaN(idx)) {
+        const lines = ta.value.replace(/\r\n/g, '\n').split('\n');
+        if (lines[idx] !== undefined) {
+          lines[idx] = toggleChecklistLineText(lines[idx]);
+          ta.value = lines.join('\n');
+          renderNoteEditorPreview();
+          updateNoteEditorStats();
+        }
+      }
+      return;
+    }
+
+    const itemToTask = e.target.closest('[data-note-item-to-task]');
+    if (itemToTask) {
+      const [nid, idxStr] = itemToTask.getAttribute('data-note-item-to-task').split(':');
+      const idx = parseInt(idxStr, 10);
+      const note = (state.mindNotes || []).find((n) => n.id === nid);
+      if (note && !isNaN(idx)) {
+        const lines = String(note.content || '').replace(/\r\n/g, '\n').split('\n');
+        const parsed = parseChecklistLine(lines[idx]);
+        if (parsed && parsed.text) {
+          openModal('task', null, {
+            title: parsed.text.trim(),
+            dueDateKey: getTodayMeta().dateKey,
+            priority: 'medium',
+            note: `از یادداشت: ${note.title}`
+          });
+        }
+      }
+      return;
+    }
+
+    const mindToTask = e.target.closest('[data-mind-to-task]');
+    if (mindToTask) {
+      const n = (state.mindNotes || []).find((x) => x.id === mindToTask.getAttribute('data-mind-to-task'));
+      if (n) {
+        openModal('task', null, {
+          title: n.title,
+          dueDateKey: getTodayMeta().dateKey,
+          priority: 'medium',
+          note: (n.content || '').slice(0, 240)
+        });
+      }
+      return;
+    }
+
+    if (e.target.closest('#closeNoteEditorBtn')) { closeNoteEditor(); return; }
+    if (e.target.closest('#saveNoteEditorBtn')) { saveNoteFromEditor(); return; }
+    if (e.target.closest('#noteEdToggleMetaBtn')) {
+      const mp = document.getElementById('noteEdMetaPanel');
+      if (mp) mp.classList.toggle('hidden');
+      return;
+    }
+    if (e.target.closest('#noteEdTogglePreviewBtn')) {
+      noteEditorState.preview = !noteEditorState.preview;
+      const ta = document.getElementById('noteEdContent');
+      const pv = document.getElementById('noteEdPreviewPane');
+      const btn = document.getElementById('noteEdTogglePreviewBtn');
+      if (noteEditorState.preview) {
+        renderNoteEditorPreview();
+        if (ta) ta.classList.add('hidden');
+        if (pv) pv.classList.remove('hidden');
+        if (btn) btn.textContent = 'ویرایش';
+      } else {
+        if (pv) pv.classList.add('hidden');
+        if (ta) { ta.classList.remove('hidden'); ta.focus(); }
+        if (btn) btn.textContent = 'پیش‌نمایش';
+      }
+      return;
+    }
+    if (e.target.closest('#noteEdToTaskBtn')) {
+      const t = (document.getElementById('noteEdTitle')?.value || '').trim();
+      const c = (document.getElementById('noteEdContent')?.value || '').trim();
+      if (!t && !c) { showToast('ابتدا عنوان یا متن یادداشت را بنویسید'); return; }
+      saveNoteFromEditor();
+      openModal('task', null, {
+        title: t || c.split('\n')[0].slice(0, 60),
+        dueDateKey: getTodayMeta().dateKey,
+        priority: 'medium',
+        note: c.slice(0, 240)
+      });
+      return;
+    }
+    const edTag = e.target.closest('[data-ed-add-tag]');
+    if (edTag) {
+      const inp = document.getElementById('noteEdTags');
+      const sum = document.getElementById('noteEdMetaSummary');
+      const t = edTag.getAttribute('data-ed-add-tag');
+      if (inp && t) {
+        const cur = inp.value.trim() ? parseTagsInput(inp.value, '') : [];
+        if (!cur.includes(t)) cur.push(t);
+        inp.value = cur.join('، ');
+        if (sum) sum.textContent = cur.map((x) => '#' + x).join(' ');
       }
       return;
     }
