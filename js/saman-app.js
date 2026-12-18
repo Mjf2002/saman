@@ -305,6 +305,8 @@
     projectStatusFilter: 'all',
     searchQuery: '',
     modalMode: 'task',
+    showAllRoutines: false,
+    prefillTime: false,
     editingId: null,
     confirmCallback: null
   };
@@ -386,7 +388,9 @@
     { id: 'daily', label: 'هر روز' },
     { id: 'even', label: 'روزهای زوج (ش، د، چ)' },
     { id: 'odd', label: 'روزهای فرد (ی، س، پ)' },
-    { id: 'weekdays', label: 'شنبه تا چهارشنبه' }
+    { id: 'weekdays', label: 'شنبه تا چهارشنبه' },
+    { id: 'weekly', label: 'هفتگی (یک روز مشخص)' },
+    { id: 'monthly', label: 'ماهانه (یک روز ماه شمسی)' }
   ];
 
   function isRoutineForWeekday(r, faIdx) {
@@ -395,12 +399,47 @@
     if (rep === 'even') return faIdx === 0 || faIdx === 2 || faIdx === 4;
     if (rep === 'odd') return faIdx === 1 || faIdx === 3 || faIdx === 5;
     if (rep === 'weekdays') return faIdx >= 0 && faIdx <= 4;
-    return true;
+    if (rep === 'weekly') return Number(r.weekday ?? 0) === faIdx;
+    return false;
   }
 
-  function routineRepeatLabel(rep) {
+  function isRoutineForDate(r, meta) {
+    const rep = (r && r.repeat) || 'daily';
+    if (rep === 'monthly') {
+      const targetDay = Math.max(1, Math.min(31, Number(r.monthDay) || 1));
+      const maxD = getJalaliMonthLength(meta.j.jy, meta.j.jm);
+      return meta.j.jd === Math.min(targetDay, maxD);
+    }
+    return isRoutineForWeekday(r, meta.faWeekdayIndex);
+  }
+
+  function routineRepeatLabel(r) {
+    if (typeof r === 'string') {
+      const found = ROUTINE_REPEATS.find((x) => x.id === r);
+      return found ? found.label : 'هر روز';
+    }
+    const rep = (r && r.repeat) || 'daily';
+    if (rep === 'weekly') return `هفتگی · ${WEEKDAYS_FA[Number(r.weekday ?? 0) % 7]}`;
+    if (rep === 'monthly') return `ماهانه · روز ${fmt(Number(r.monthDay) || 1)} هر ماه`;
     const found = ROUTINE_REPEATS.find((x) => x.id === rep);
     return found ? found.label : 'هر روز';
+  }
+
+  function getNextMonthlyDateKeys(monthDay, count) {
+    const meta = getTodayMeta();
+    const keys = [];
+    let jy = meta.j.jy;
+    let jm = meta.j.jm;
+    const target = Math.max(1, Math.min(31, Number(monthDay) || 1));
+    for (let guard = 0; guard < 6 && keys.length < (count || 2); guard++) {
+      const maxD = getJalaliMonthLength(jy, jm);
+      const jd = Math.min(target, maxD);
+      const dk = jalaliToDateKey(jy, jm, jd);
+      if (dk >= meta.dateKey) keys.push(dk);
+      jm += 1;
+      if (jm > 12) { jm = 1; jy += 1; }
+    }
+    return keys;
   }
 
   function isRoutineDoneOn(routineId, dateKey) {
@@ -441,8 +480,9 @@
       });
       (state.routines || []).forEach((r) => {
         if (!r.reminder || !r.time) return;
-        const body = r.note ? r.note : `زمان انجام روتین ${r.period || 'روزانه'}`;
-        if ((r.repeat || 'daily') === 'daily') {
+        const rep = r.repeat || 'daily';
+        const body = r.note ? r.note : `زمان انجام روتین (${routineRepeatLabel(r)})`;
+        if (rep === 'daily') {
           list.push({
             id: 'rt-' + r.id,
             kind: 'daily',
@@ -450,6 +490,17 @@
             time: r.time,
             title: r.title || 'روتین روزانه',
             body
+          });
+        } else if (rep === 'monthly') {
+          getNextMonthlyDateKeys(r.monthDay || 1, 2).forEach((dk, idx) => {
+            list.push({
+              id: 'rt-' + r.id + '-m' + idx,
+              kind: 'once',
+              dateKey: dk,
+              time: r.time,
+              title: r.title || 'روتین ماهانه',
+              body
+            });
           });
         } else {
           for (let d = 0; d < 7; d++) {
@@ -459,7 +510,7 @@
                 kind: 'weekly',
                 weekday: d,
                 time: r.time,
-                title: r.title || 'روتین روزانه',
+                title: r.title || 'روتین هفتگی',
                 body
               });
             }
@@ -528,7 +579,7 @@
 
     // Check today's routines
     (state.routines || []).forEach((r) => {
-      if (!r.reminder || !r.time || !isRoutineForWeekday(r, meta.faWeekdayIndex)) return;
+      if (!r.reminder || !r.time || !isRoutineForDate(r, meta)) return;
       if (isRoutineDoneOn(r.id, meta.dateKey)) return;
       if (r.time === hhmm) {
         const key = `${meta.dateKey}__rt__${r.id}__${hhmm}`;
@@ -771,7 +822,7 @@
   function getNavCount(id) {
     const meta = getTodayMeta();
     if (id === 'today') {
-      const rRem = (state.routines || []).filter((r) => isRoutineForWeekday(r, meta.faWeekdayIndex) && !isRoutineDoneOn(r.id, meta.dateKey)).length;
+      const rRem = (state.routines || []).filter((r) => isRoutineForDate(r, meta) && !isRoutineDoneOn(r.id, meta.dateKey)).length;
       const tRem = state.personalTasks.filter((t) => !t.done && t.dueDateKey === meta.dateKey).length;
       return rRem + tRem;
     }
@@ -923,7 +974,7 @@
 
     const allRoutines = state.routines || [];
     const todayRoutines = allRoutines
-      .filter((r) => isRoutineForWeekday(r, meta.faWeekdayIndex))
+      .filter((r) => isRoutineForDate(r, meta))
       .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
     const doneRoutinesCount = todayRoutines.filter((r) => isRoutineDoneOn(r.id, meta.dateKey)).length;
 
@@ -995,11 +1046,15 @@
               <span class="text-[11px] text-muted">${todayRoutines.length ? `${fmt(doneRoutinesCount)} از ${fmt(todayRoutines.length)} انجام‌شده` : 'عادت‌ها و یادآورهای روزانه'}</span>
             </div>
           </div>
-          <button type="button" data-open-modal="routine" class="h-8 px-3 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[12px] font-medium transition-colors">+ روتین</button>
+          <div class="flex items-center gap-1.5">
+            ${allRoutines.length > todayRoutines.length ? `<button type="button" id="toggleAllRoutinesBtn" class="h-8 px-2.5 rounded-xl bg-subtle text-muted hover:text-ink text-[11px] font-medium transition-colors">${ui.showAllRoutines ? 'فقط امروز' : `همه (${fmt(allRoutines.length)})`}</button>` : ''}
+            <button type="button" data-open-modal="routine" class="h-8 px-3 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[12px] font-medium transition-colors">+ روتین</button>
+          </div>
         </div>
-        ${todayRoutines.length ? `
+        ${(ui.showAllRoutines ? allRoutines : todayRoutines).length ? `
           <div class="space-y-2">
-            ${todayRoutines.map((r) => {
+            ${(ui.showAllRoutines ? allRoutines : todayRoutines).map((r) => {
+              const isTodayRt = isRoutineForDate(r, meta);
               const done = isRoutineDoneOn(r.id, meta.dateKey);
               return `
                 <div class="p-3 rounded-2xl transition-colors flex items-center justify-between gap-3 ${done ? 'bg-brand-50/55' : 'bg-subtle/55 hover:bg-subtle/80'}">
@@ -1012,7 +1067,7 @@
                       <div class="flex items-center gap-2 flex-wrap mt-1 text-[11px] text-muted">
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-medium ${periodChipCls(r.period || 'صبح')}">${esc(r.period || 'صبح')}</span>
                         ${r.time ? `<span dir="ltr" class="inline-flex items-center gap-1 ${r.reminder ? 'text-brand-700 font-medium' : ''}">${r.reminder ? '<i data-lucide="bell" class="w-3 h-3"></i>' : ''}${esc(r.time)}</span>` : ''}
-                        ${(r.repeat && r.repeat !== 'daily') ? `<span>· ${routineRepeatLabel(r.repeat)}</span>` : ''}
+                        ${(r.repeat && r.repeat !== 'daily') ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-surface text-ink">${routineRepeatLabel(r)}</span>` : ''}${!isTodayRt ? '<span class="text-[10px] text-muted">(روز دیگر)</span>' : ''}
                       </div>
                     </div>
                   </div>
@@ -1043,7 +1098,7 @@
               <span class="text-[11px] text-muted">کلاس‌ها و زمان‌های مشخص امروز</span>
             </div>
           </div>
-          <button type="button" data-open-modal="class" class="h-8 px-3 rounded-xl bg-subtle text-ink hover:bg-subtle/80 text-[12px] font-medium transition-colors">+ کلاس</button>
+          <button type="button" data-open-modal="timedTask" class="h-8 px-3 rounded-xl bg-subtle text-ink hover:bg-subtle/80 text-[12px] font-medium transition-colors">+ برنامه زمانی</button>
         </div>
         ${timeline.length ? `
           <div class="space-y-2.5">
@@ -2052,7 +2107,8 @@
   }
 
   function openModal(type, editObj) {
-    ui.modalMode = type || 'task';
+    ui.prefillTime = (type === 'timedTask' && !editObj);
+    ui.modalMode = (type === 'timedTask') ? 'task' : (type || 'task');
     ui.editingId = editObj ? editObj.id : null;
     const modal = document.getElementById('itemModal');
     const fab = document.getElementById('mobileQuickAddBtn');
@@ -2124,7 +2180,7 @@
         <div><label class="${labelCls}">عنوان کار یا بلوک زمانی</label><input name="title" required value="${esc(item && item.title || '')}" placeholder="مثلاً مطالعه فصل چهارم..." class="${inputCls}" /></div>
         <div><label class="${labelCls}">تاریخ شمسی</label>${jalaliDatePickerHtml('due', defDate)}</div>
         <div class="grid grid-cols-2 gap-2.5">
-          <div><label class="${labelCls}">ساعت (اختیاری — برای جدول زمانی)</label><input name="time" dir="ltr" type="time" value="${esc(item && item.time || '')}" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">ساعت (اختیاری — برای برنامه زمانی)</label><input name="time" dir="ltr" type="time" value="${esc(item && item.time || (ui.prefillTime ? String((new Date().getHours() + 1) % 24).padStart(2, '0') + ':00' : ''))}" class="${inputCls}" /></div>
           <div><label class="${labelCls}">اولویت</label><select name="priority" class="${inputCls}">
             <option value="high"${item && item.priority === 'high' ? ' selected' : ''}>فوری</option>
             <option value="medium"${!item || item.priority === 'medium' ? ' selected' : ''}>مهم</option>
@@ -2132,23 +2188,40 @@
           </select></div>
         </div>
         <label class="flex items-center gap-2 text-[12px] font-semibold text-ink cursor-pointer">
-          <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${item && item.reminder ? ' checked' : ''} />
+          <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${(item ? item.reminder : ui.prefillTime) ? ' checked' : ''} />
           <span>ارسال یادآور در ساعت انتخاب‌شده</span>
         </label>
       `;
     } else if (ui.modalMode === 'routine') {
+      const curRep = (item && item.repeat) || 'daily';
+      const curWd = item && item.weekday !== undefined ? Number(item.weekday) : getTodayMeta().faWeekdayIndex;
+      const curMd = (item && item.monthDay) ? Number(item.monthDay) : getTodayMeta().j.jd;
       fields = `
-        <div><label class="${labelCls}">عنوان روتین</label><input name="title" required value="${esc(item && item.title || '')}" placeholder="مثلاً خوردن دارو، مطالعه ۲۰ دقیقه‌ای، مرور شبانه..." class="${inputCls}" /></div>
-        <div class="grid grid-cols-3 gap-2">
+        <div><label class="${labelCls}">عنوان روتین</label><input name="title" required value="${esc(item && item.title || '')}" placeholder="مثلاً مرور هفته، پرداخت قبوض، مطالعه روزانه..." class="${inputCls}" /></div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="${labelCls}">الگوی تکرار</label><select id="routineRepeatSelect" name="repeat" class="${inputCls}">
+            ${ROUTINE_REPEATS.map((rp) => `<option value="${rp.id}"${curRep === rp.id ? ' selected' : ''}>${rp.label}</option>`).join('')}
+          </select></div>
           <div><label class="${labelCls}">بازه روز</label><select name="period" class="${inputCls}">
             ${ROUTINE_PERIODS.map((p) => `<option value="${p}"${item && item.period === p ? ' selected' : ''}>${p}</option>`).join('')}
           </select></div>
-          <div><label class="${labelCls}">تکرار</label><select name="repeat" class="${inputCls}">
-            ${ROUTINE_REPEATS.map((rp) => `<option value="${rp.id}"${item && item.repeat === rp.id ? ' selected' : ''}>${rp.label}</option>`).join('')}
-          </select></div>
-          <div><label class="${labelCls}">ساعت یادآور</label><input name="time" dir="ltr" type="time" value="${esc(item && item.time || '08:00')}" class="${inputCls}" /></div>
         </div>
-        <div><label class="${labelCls}">یادداشت کوتاه (اختیاری)</label><input name="note" value="${esc(item && item.note || '')}" placeholder="نکته یا جزئیات انجام روتین..." class="${inputCls}" /></div>
+        <div id="routineWeeklyWrap" class="${curRep === 'weekly' ? '' : 'hidden'}">
+          <label class="${labelCls}">کدام روز هفته؟</label>
+          <select name="weekday" class="${inputCls}">
+            ${WEEKDAYS_FA.map((d, i) => `<option value="${i}"${curWd === i ? ' selected' : ''}>${d}</option>`).join('')}
+          </select>
+        </div>
+        <div id="routineMonthlyWrap" class="${curRep === 'monthly' ? '' : 'hidden'}">
+          <label class="${labelCls}">کدام روز ماه شمسی؟</label>
+          <select name="monthDay" class="${inputCls}">
+            ${Array.from({ length: 31 }, (_, i) => i + 1).map((d) => `<option value="${d}"${curMd === d ? ' selected' : ''}>روز ${fmt(d)} هر ماه</option>`).join('')}
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="${labelCls}">ساعت یادآور</label><input name="time" dir="ltr" type="time" value="${esc(item && item.time || '09:00')}" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">یادداشت کوتاه</label><input name="note" value="${esc(item && item.note || '')}" placeholder="اختیاری..." class="${inputCls}" /></div>
+        </div>
         <label class="flex items-center gap-2 text-[12px] font-semibold text-ink cursor-pointer">
           <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${!item || item.reminder ? ' checked' : ''} />
           <span>ارسال یادآور خودکار در ساعت انتخاب‌شده</span>
@@ -2468,6 +2541,12 @@
         render();
         showToast('حذف شد');
       }
+      return;
+    }
+
+    if (e.target.closest('#toggleAllRoutinesBtn')) {
+      ui.showAllRoutines = !ui.showAllRoutines;
+      render();
       return;
     }
 
@@ -2805,6 +2884,8 @@
           title: get('title'),
           period: get('period') || 'صبح',
           repeat: get('repeat') || 'daily',
+          weekday: Number(get('weekday') || 0),
+          monthDay: Number(get('monthDay') || 1),
           time: get('time') || '',
           note: get('note'),
           reminder: fd.get('reminder') === 'on'
@@ -2930,6 +3011,16 @@
 
   render();
   syncNativeReminders();
+  document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'routineRepeatSelect') {
+      const val = e.target.value;
+      const wWrap = document.getElementById('routineWeeklyWrap');
+      const mWrap = document.getElementById('routineMonthlyWrap');
+      if (wWrap) wWrap.classList.toggle('hidden', val !== 'weekly');
+      if (mWrap) mWrap.classList.toggle('hidden', val !== 'monthly');
+    }
+  });
+
   setInterval(checkDueReminders, 30000);
   if (syncConfig.token && syncConfig.gistId) {
     pullFromGist(true).catch(() => {});

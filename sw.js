@@ -1,10 +1,10 @@
-const CACHE_NAME = 'saman-pwa-v10';
+const CACHE_NAME = 'saman-pwa-v12';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/saman.css?v=10',
-  './js/saman-app.js?v=10',
+  './css/saman.css?v=12',
+  './js/saman-app.js?v=12',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
