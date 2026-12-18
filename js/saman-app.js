@@ -315,6 +315,7 @@
     showAllRoutines: false,
     prefillTime: false,
     pendingNoteResourceId: '',
+    pendingSharePrefill: null,
     editingId: null,
     confirmCallback: null
   };
@@ -2341,7 +2342,7 @@
     }, 260);
   }
 
-  function openModal(type, editObj) {
+  function openModal(type, editObj, prefillObj) {
     ui.prefillTime = (type === 'timedTask' && !editObj);
     ui.modalMode = (type === 'timedTask') ? 'task' : (type || 'task');
     ui.editingId = editObj ? editObj.id : null;
@@ -2363,7 +2364,7 @@
         }">${t.label}</button>
       `).join('');
     }
-    renderModalForm(editObj || null);
+    renderModalForm(editObj || prefillObj || null);
     if (modalCloseTimer) { clearTimeout(modalCloseTimer); modalCloseTimer = null; }
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -2383,6 +2384,7 @@
       modal.classList.add('hidden');
       modal.classList.remove('flex');
       ui.editingId = null;
+      ui.pendingSharePrefill = null;
       modalCloseTimer = null;
     }, 230);
   }
@@ -2752,7 +2754,12 @@
     if (openM) { openModal(openM.getAttribute('data-open-modal'), null); return; }
 
     const mType = e.target.closest('[data-modal-type]');
-    if (mType) { openModal(mType.getAttribute('data-modal-type'), null); return; }
+    if (mType) {
+      const targetType = mType.getAttribute('data-modal-type');
+      const sp = ui.pendingSharePrefill;
+      openModal(targetType, null, sp ? mapShareToPrefill(targetType, sp) : null);
+      return;
+    }
 
     if (e.target.closest('#cancelModalInnerBtn') || e.target.closest('#closeItemModalBtn')) {
       closeModal();
@@ -3502,12 +3509,395 @@
     }
   });
 
-  // --- Android Quick-Capture Launcher Shortcut Handler (#quick=task|idea|shopping|resource) ---
+  // --- Persian Voice Command Parser + Native/Web Voice Capture + Android Share Target ---
+  function toEnDigits(str) {
+    return String(str || '')
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  }
+
+  function parsePersianVoiceCommand(rawText) {
+    let text = String(rawText || '').trim().replace(/\s+/g, ' ');
+    if (!text) return null;
+    const norm = toEnDigits(text);
+
+    // 1) Focus Timer command: "تمرکز ۲۵ دقیقه روی ..." or "تایمر ۱۵ دقیقه"
+    if (/^(شروع\s+)?(تمرکز|تایمر|پومودورو)\b/.test(norm) || /\b(تایمر|پومودورو)\b/.test(norm)) {
+      const mMin = norm.match(/(\d{1,3})\s*(دقیقه|دقیقه‌ای|مین)?/);
+      let mins = mMin ? parseInt(mMin[1], 10) : 25;
+      if (isNaN(mins) || mins < 1 || mins > 180) mins = 25;
+      const topic = norm
+        .replace(/^(شروع\s+)?(تمرکز|تایمر|پومودورو)\s*/g, '')
+        .replace(/\d{1,3}\s*(دقیقه|دقیقه‌ای|مین)?/g, '')
+        .replace(/^(روی|برای|جهت)\s+/, '')
+        .trim();
+      return { action: 'focus', mins, title: topic || 'جلسه تمرکز صوتی' };
+    }
+
+    // 2) Shopping command
+    if (/^(خرید|بخر|به لیست خرید|لیست خرید|اضافه کن به لیست خرید)\b/.test(norm)) {
+      const item = text
+        .replace(/^(به\s+)?لیست\s+خرید\s*(اضافه\s*کن)?\s*/i, '')
+        .replace(/^(اضافه\s*کن\s+به\s+لیست\s+خرید)\s*/i, '')
+        .replace(/^(خرید|بخر)\s+/i, '')
+        .trim();
+      return { action: 'modal', type: 'shopping', prefill: { title: item || text, category: 'سوپرمارکت', qty: '' } };
+    }
+
+    // 3) Resource command (book, article, film, podcast, course)
+    const resMap = [
+      { re: /^(کتاب)\s+/, cat: 'کتاب' },
+      { re: /^(مقاله|پژوهش)\s+/, cat: 'مقاله و پژوهش' },
+      { re: /^(فیلم|سریال|مستند)\s+/, cat: 'فیلم و سریال' },
+      { re: /^(پادکست)\s+/, cat: 'پادکست' },
+      { re: /^(دوره|کلاس آنلاین)\s+/, cat: 'دوره آموزشی' },
+      { re: /^(منبع|منبع جدید)\s+/, cat: 'کتاب' }
+    ];
+    for (let i = 0; i < resMap.length; i++) {
+      if (resMap[i].re.test(norm)) {
+        const title = text.replace(resMap[i].re, '').trim();
+        return { action: 'modal', type: 'resource', prefill: { title: title || text, category: resMap[i].cat, status: 'queue' } };
+      }
+    }
+
+    // 4) Idea command
+    if (/^(ایده|ایده جدید)\s+/.test(norm)) {
+      const title = text.replace(/^(ایده جدید|ایده)\s+/, '').trim();
+      return { action: 'modal', type: 'idea', prefill: { title: title || text, domain: 'شخصی', stage: 'exploring' } };
+    }
+
+    // 5) Mind Note command
+    if (/^(یادداشت|نکته|ذهن|تخلیه ذهن)\s+/.test(norm)) {
+      const body = text.replace(/^(تخلیه ذهن|یادداشت|نکته|ذهن)\s+/, '').trim();
+      const shortTitle = body.length > 42 ? body.slice(0, 42) + '…' : body;
+      return { action: 'modal', type: 'mind', prefill: { title: shortTitle || 'یادداشت صوتی', tag: 'تخلیه ذهن', content: body || text } };
+    }
+
+    // 6) Bill / Financial due command
+    if (/^(قبض|قسط|اشتراک|موعد مالی)\s+/.test(norm)) {
+      let dayOfMonth = getTodayMeta().j.jd;
+      const dm = norm.match(/روز\s+(\d{1,2})/);
+      if (dm) {
+        const dNum = parseInt(dm[1], 10);
+        if (dNum >= 1 && dNum <= 31) dayOfMonth = dNum;
+      }
+      const title = text.replace(/^(موعد مالی)\s+/, '').replace(/روز\s+[۰-۹0-9]{1,2}/, '').trim();
+      return { action: 'modal', type: 'bill', prefill: { title: title || text, dayOfMonth, category: 'قبض و اینترنت', reminder: true } };
+    }
+
+    // 7) Routine command
+    if (/^(روتین|عادت)\s+/.test(norm)) {
+      let repeat = 'daily';
+      if (/ماهانه|هر ماه/.test(norm)) repeat = 'monthly';
+      else if (/هفتگی|هر هفته/.test(norm)) repeat = 'weekly';
+      else if (/روزهای زوج/.test(norm)) repeat = 'even';
+      else if (/روزهای فرد/.test(norm)) repeat = 'odd';
+      const title = text.replace(/^(روتین|عادت)\s+/, '').replace(/(هر روز|روزانه|هفتگی|هر هفته|ماهانه|هر ماه|روزهای زوج|روزهای فرد)/g, '').trim();
+      return { action: 'modal', type: 'routine', prefill: { title: title || text, repeat, period: 'صبح', reminder: true } };
+    }
+
+    // 8) Default: Task / Timeline with Persian relative date & time extraction
+    let dueDateKey = getTodayMeta().dateKey;
+    let clean = norm;
+
+    if (/\bپس\s*فردا\b/.test(clean)) {
+      dueDateKey = getOffsetDateKey(2);
+      clean = clean.replace(/\bپس\s*فردا\b/g, ' ');
+    } else if (/\bفردا\b/.test(clean)) {
+      dueDateKey = getOffsetDateKey(1);
+      clean = clean.replace(/\bفردا\b/g, ' ');
+    } else if (/\bامروز\b/.test(clean)) {
+      dueDateKey = getTodayMeta().dateKey;
+      clean = clean.replace(/\bامروز\b/g, ' ');
+    } else {
+      const wdNames = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+      const wdAlts = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه شنبه', 'چهارشنبه', 'پنج شنبه', 'جمعه'];
+      for (let w = 0; w < 7; w++) {
+        const reW = new RegExp('(?:روز\\s+)?(' + wdNames[w] + '|' + wdAlts[w] + ')');
+        if (reW.test(clean)) {
+          const curW = getTodayMeta().faWeekdayIndex;
+          let diff = (w - curW + 7) % 7;
+          if (diff === 0) diff = 7;
+          dueDateKey = getOffsetDateKey(diff);
+          clean = clean.replace(reW, ' ');
+          break;
+        }
+      }
+    }
+
+    // Extract Persian time: "ساعت ۱۰", "ساعت ۱۴:۳۰", "ساعت ۹ و نیم", "ساعت ۸ شب"
+    let timeStr = '';
+    const timeRe = /(?:ساعت\s*)(\d{1,2})(?:[:.](\d{2})|\s*و\s*(نیم|ربع))?\s*(صبح|ظهر|بعدازظهر|بعد از ظهر|عصر|شب)?/;
+    const tm = clean.match(timeRe);
+    if (tm) {
+      let hh = parseInt(tm[1], 10);
+      let mm = 0;
+      if (tm[2]) mm = parseInt(tm[2], 10);
+      else if (tm[3] === 'نیم') mm = 30;
+      else if (tm[3] === 'ربع') mm = 15;
+      const period = tm[4] || '';
+      if ((period === 'عصر' || period === 'شب' || period === 'بعدازظهر' || period === 'بعد از ظهر') && hh >= 1 && hh < 12) {
+        hh += 12;
+      } else if (period === 'ظهر' && hh >= 1 && hh <= 5) {
+        hh += 12;
+      }
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+      }
+      clean = clean.replace(timeRe, ' ');
+    }
+
+    clean = clean.replace(/^(کار|یادآوری|یادآور|برنامه|ثبت کن|ثبت)\s+/, '').replace(/\s+/g, ' ').trim();
+    return {
+      action: 'modal',
+      type: 'task',
+      prefill: {
+        title: clean || text,
+        dueDateKey,
+        time: timeStr,
+        reminder: Boolean(timeStr),
+        priority: 'medium'
+      }
+    };
+  }
+
+  function applyVoiceTranscript(transcript) {
+    const parsed = parsePersianVoiceCommand(transcript);
+    if (!parsed) {
+      showToast('متنی دریافت نشد، دوباره تلاش کنید');
+      return;
+    }
+    closeVoiceModal();
+    if (parsed.action === 'focus') {
+      openFocusModal(parsed.title);
+      focusState.totalSec = parsed.mins * 60;
+      focusState.remainSec = parsed.mins * 60;
+      updateFocusUI();
+      showToast(`تایمر تمرکز ${fmt(parsed.mins)} دقیقه‌ای آماده شد`);
+      return;
+    }
+    openModal(parsed.type, null, parsed.prefill);
+    showToast('فرمان صوتی تحلیل شد — برای ثبت نهایی ذخیره را بزنید');
+  }
+
+  let webRecognition = null;
+  function openVoiceModal(autoListen) {
+    const m = document.getElementById('voiceModal');
+    if (!m) return;
+    const statusEl = document.getElementById('voiceStatusText');
+    const inp = document.getElementById('voiceManualInput');
+    const listenBtn = document.getElementById('voiceStartListenBtn');
+    if (inp) inp.value = '';
+    if (statusEl) statusEl.textContent = 'روی میکروفون بزنید و فرمان فارسی خود را بگویید، یا زیر آن تایپ کنید';
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+    if (window.lucide) lucide.createIcons();
+    if (autoListen) startWebSpeechListen();
+    if (listenBtn) listenBtn.classList.remove('animate-pulse');
+  }
+
+  function closeVoiceModal() {
+    if (webRecognition) {
+      try { webRecognition.stop(); } catch (e) {}
+      webRecognition = null;
+    }
+    const m = document.getElementById('voiceModal');
+    if (!m) return;
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+  }
+
+  function startWebSpeechListen() {
+    const statusEl = document.getElementById('voiceStatusText');
+    const inp = document.getElementById('voiceManualInput');
+    const listenBtn = document.getElementById('voiceStartListenBtn');
+    if (window.SamanAndroid && typeof window.SamanAndroid.startVoiceInput === 'function') {
+      closeVoiceModal();
+      try { window.SamanAndroid.startVoiceInput(); } catch (e) { openVoiceModal(false); }
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      if (statusEl) statusEl.textContent = 'این مرورگر ضبط صوت مستقیم ندارد؛ فرمان را در کادر پایین بنویسید تا هوشمندانه دسته‌بندی شود.';
+      if (inp) inp.focus();
+      return;
+    }
+    try {
+      if (webRecognition) webRecognition.stop();
+      webRecognition = new SR();
+      webRecognition.lang = 'fa-IR';
+      webRecognition.interimResults = true;
+      webRecognition.maxAlternatives = 1;
+      if (statusEl) statusEl.textContent = 'در حال شنیدن... فرمان خود را به فارسی بگویید';
+      if (listenBtn) listenBtn.classList.add('animate-pulse');
+      let finalText = '';
+      webRecognition.onresult = (ev) => {
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const t = ev.results[i][0].transcript;
+          if (ev.results[i].isFinal) finalText += t + ' ';
+          else interim += t;
+        }
+        if (inp) inp.value = (finalText + interim).trim();
+      };
+      webRecognition.onerror = () => {
+        if (listenBtn) listenBtn.classList.remove('animate-pulse');
+        if (statusEl) statusEl.textContent = 'دسترسی به میکروفون برقرار نشد؛ می‌توانید فرمان را دستی بنویسید.';
+      };
+      webRecognition.onend = () => {
+        if (listenBtn) listenBtn.classList.remove('animate-pulse');
+        const txt = (inp && inp.value || finalText || '').trim();
+        if (txt) applyVoiceTranscript(txt);
+      };
+      webRecognition.start();
+    } catch (e) {
+      if (statusEl) statusEl.textContent = 'امکان شروع میکروفون در این محیط نبود؛ فرمان را تایپ کنید.';
+    }
+  }
+
+  function triggerVoiceCapture() {
+    if (window.SamanAndroid && typeof window.SamanAndroid.startVoiceInput === 'function') {
+      try {
+        window.SamanAndroid.startVoiceInput();
+        return;
+      } catch (e) {}
+    }
+    openVoiceModal(true);
+  }
+
+  window.onSamanVoiceResult = function (text) {
+    applyVoiceTranscript(text);
+  };
+  window.onSamanVoiceError = function (msg) {
+    openVoiceModal(false);
+    const statusEl = document.getElementById('voiceStatusText');
+    if (statusEl && msg) statusEl.textContent = msg + ' — می‌توانید فرمان را در کادر پایین بنویسید.';
+  };
+
+  // --- Android Share Target & PWA Share Target Handler ---
+  function detectResourceCategoryFromUrl(url, text) {
+    const s = ((url || '') + ' ' + (text || '')).toLowerCase();
+    if (/youtube\.com|youtu\.be|aparat\.com|vimeo\.com|imdb\.com|netflix\.com/.test(s)) return 'فیلم و سریال';
+    if (/castbox|spotify\.com|podcasts\.apple|shenoto|podbean|پادکست/.test(s)) return 'پادکست';
+    if (/fidibo|taaghche|goodreads|ketabrah|کتاب/.test(s)) return 'کتاب';
+    if (/coursera|udemy|maktabkhooneh|faradars|دوره/.test(s)) return 'دوره آموزشی';
+    if (/digikala|torob|basalam|خرید/.test(s)) return 'خرید شخصی';
+    return 'مقاله و پژوهش';
+  }
+
+  function mapShareToPrefill(type, sp) {
+    const cleanTitle = (sp.title || '').trim() || (sp.url ? 'لینک اشتراک‌گذاری‌شده' : 'مطلب اشتراک‌گذاری‌شده');
+    const cleanNote = (sp.note || '').trim();
+    const cleanUrl = (sp.url || '').trim();
+    if (type === 'resource') {
+      return {
+        title: cleanTitle,
+        category: detectResourceCategoryFromUrl(cleanUrl, cleanTitle + ' ' + cleanNote),
+        status: 'queue',
+        recommender: 'اشتراک‌گذاری مستقیم',
+        link: cleanUrl,
+        note: cleanNote
+      };
+    }
+    if (type === 'mind') {
+      return {
+        title: cleanTitle,
+        tag: 'یادداشت',
+        content: [cleanNote, cleanUrl].filter(Boolean).join('\n')
+      };
+    }
+    if (type === 'idea') {
+      return {
+        title: cleanTitle,
+        domain: 'محتوا و پژوهش',
+        stage: 'exploring',
+        content: [cleanNote, cleanUrl].filter(Boolean).join('\n')
+      };
+    }
+    if (type === 'task') {
+      return {
+        title: cleanTitle,
+        dueDateKey: getTodayMeta().dateKey,
+        priority: 'medium',
+        note: [cleanNote, cleanUrl].filter(Boolean).join('\n')
+      };
+    }
+    return { title: cleanTitle, note: [cleanNote, cleanUrl].filter(Boolean).join('\n') };
+  }
+
+  function handleIncomingSharePayload(payload) {
+    if (!payload) return;
+    let obj = payload;
+    if (typeof payload === 'string') {
+      try { obj = JSON.parse(payload); } catch (e) { obj = { text: payload }; }
+    }
+    const rawTitle = String(obj.title || '').trim();
+    const rawText = String(obj.text || '').trim();
+    let url = String(obj.url || '').trim();
+    if (!url && rawText) {
+      const um = rawText.match(/https?:\/\/[^\s]+/i);
+      if (um) url = um[0];
+    }
+    const textWithoutUrl = rawText.replace(/https?:\/\/[^\s]+/gi, '').trim();
+    const finalTitle = rawTitle || (textWithoutUrl ? textWithoutUrl.slice(0, 80) : (url ? url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) : ''));
+    if (!finalTitle && !url) return;
+    ui.pendingSharePrefill = { title: finalTitle, url, note: textWithoutUrl !== finalTitle ? textWithoutUrl : '' };
+    openModal('resource', null, mapShareToPrefill('resource', ui.pendingSharePrefill));
+    showToast('محتوای اشتراک‌گذاری‌شده آماده ثبت است (نوع آن را می‌توانید بالا تغییر دهید)');
+  }
+
+  window.onSamanSharedContent = function (jsonStr) {
+    handleIncomingSharePayload(jsonStr);
+  };
+
+  // Voice modal event listeners
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#voiceCaptureBtn')) { triggerVoiceCapture(); return; }
+    if (e.target.closest('#closeVoiceModalBtn')) { closeVoiceModal(); return; }
+    if (e.target.closest('#voiceStartListenBtn')) { startWebSpeechListen(); return; }
+    const exBtn = e.target.closest('[data-voice-example]');
+    if (exBtn) {
+      const txt = exBtn.getAttribute('data-voice-example');
+      const inp = document.getElementById('voiceManualInput');
+      if (inp) inp.value = txt;
+      applyVoiceTranscript(txt);
+      return;
+    }
+  });
+  document.addEventListener('submit', (e) => {
+    if (e.target && e.target.id === 'voiceCommandForm') {
+      e.preventDefault();
+      const inp = document.getElementById('voiceManualInput');
+      if (inp && inp.value.trim()) applyVoiceTranscript(inp.value.trim());
+    }
+  });
+
+  // Check URL query params for PWA Share Target (?share_title=...&share_text=...&share_url=...)
+  (function checkPwaShareParams() {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const st = sp.get('share_title') || '';
+      const sx = sp.get('share_text') || '';
+      const su = sp.get('share_url') || '';
+      if (st || sx || su) {
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+        }
+        setTimeout(() => handleIncomingSharePayload({ title: st, text: sx, url: su }), 220);
+      }
+    } catch (e) {}
+  })();
+
+  // --- Android Quick-Capture Launcher Shortcut Handler (#quick=voice|task|idea|shopping|resource) ---
   function handleQuickHash() {
-    const m = (window.location.hash || '').match(/quick=(task|idea|shopping|resource|routine)/);
+    const m = (window.location.hash || '').match(/quick=(voice|task|idea|shopping|resource|routine)/);
     if (m && m[1]) {
       window.location.hash = '';
-      setTimeout(() => openModal(m[1], null), 180);
+      if (m[1] === 'voice') {
+        setTimeout(() => triggerVoiceCapture(), 220);
+      } else {
+        setTimeout(() => openModal(m[1], null), 180);
+      }
     }
   }
   window.addEventListener('hashchange', handleQuickHash);
