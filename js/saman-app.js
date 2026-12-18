@@ -322,6 +322,7 @@
     pendingNoteResourceId: '',
     pendingSharePrefill: null,
     modalExtraReminders: [],
+    modalAttachments: [],
     editingId: null,
     confirmCallback: null
   };
@@ -2334,6 +2335,30 @@
                   const linkedCnt = state.mindNotes.filter((n) => n.resourceId === r.id).length;
                   return linkedCnt > 0 ? `<button type="button" data-open-res-notes="${r.id}" class="text-[11px] text-brand-700 hover:underline font-medium inline-flex items-center gap-1"><i data-lucide="file-text" class="w-3 h-3"></i><span>${fmt(linkedCnt)} یادداشت متصل در ذهن</span></button>` : '';
                 })()}
+                ${Array.isArray(r.attachments) && r.attachments.length ? `
+                  <div class="pt-1.5 space-y-2">
+                    ${r.attachments.some((a) => a && a.isImage) ? `
+                      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                        ${r.attachments.filter((a) => a && a.isImage).map((a) => `
+                          <button type="button" data-view-attach="${r.id}:${a.id}" class="relative w-16 h-16 rounded-xl overflow-hidden border border-line bg-subtle shrink-0 hover:opacity-90 transition-opacity" title="${esc(a.name)}">
+                            <img src="${a.dataUrl}" alt="${esc(a.name)}" class="w-full h-full object-cover" />
+                          </button>
+                        `).join('')}
+                      </div>
+                    ` : ''}
+                    ${r.attachments.some((a) => a && !a.isImage) ? `
+                      <div class="flex flex-wrap gap-1.5">
+                        ${r.attachments.filter((a) => a && !a.isImage).map((a) => `
+                          <button type="button" data-download-attach="${r.id}:${a.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-subtle hover:bg-brand-50 text-[11px] text-ink hover:text-brand-700 border border-line/70 max-w-full">
+                            <i data-lucide="paperclip" class="w-3 h-3 shrink-0"></i>
+                            <span class="truncate max-w-[160px]">${esc(a.name)}</span>
+                            <span class="text-[10px] text-muted shrink-0">(${formatFileSize(a.size)})</span>
+                          </button>
+                        `).join('')}
+                      </div>
+                    ` : ''}
+                  </div>
+                ` : ''}
               </div>
               <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-line/70 flex-wrap">
                 <select data-res-status="${r.id}" aria-label="وضعیت منبع" class="h-8 rounded-xl bg-subtle border border-line px-2 text-[11px] font-bold text-ink">
@@ -2734,6 +2759,9 @@
     ui.modalExtraReminders = Array.isArray(srcRemObj && srcRemObj.extraReminders)
       ? srcRemObj.extraReminders.map((x) => Object.assign({}, x))
       : [];
+    ui.modalAttachments = Array.isArray(srcRemObj && srcRemObj.attachments)
+      ? srcRemObj.attachments.map((x) => Object.assign({}, x))
+      : [];
     renderModalForm(srcRemObj);
     if (modalCloseTimer) { clearTimeout(modalCloseTimer); modalCloseTimer = null; }
     modal.classList.remove('hidden');
@@ -2756,6 +2784,7 @@
       ui.editingId = null;
       ui.pendingSharePrefill = null;
       ui.modalExtraReminders = [];
+      ui.modalAttachments = [];
       modalCloseTimer = null;
     }, 230);
   }
@@ -2774,6 +2803,143 @@
         <input name="${prefix}Year" dir="ltr" type="number" min="1390" max="1430" value="${j.jy}" class="h-10 bg-subtle/70 border border-line rounded-xl px-2 text-[12px] font-bold text-ink" />
       </div>
     `;
+  }
+
+  function formatFileSize(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024) return `${fmt(b)} B`;
+    if (b < 1024 * 1024) return `${fmt(Math.round(b / 1024))} KB`;
+    return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function renderModalAttachmentsHtml() {
+    const list = ui.modalAttachments || [];
+    if (!list.length) {
+      return '<div class="text-[11px] text-muted">هنوز اسکرین‌شات یا فایلی پیوست نشده است.</div>';
+    }
+    return list.map((a, idx) => `
+      <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-surface border border-line">
+        <div class="flex items-center gap-2.5 min-w-0">
+          ${a.isImage
+            ? `<img src="${a.dataUrl}" alt="${esc(a.name)}" class="w-10 h-10 rounded-lg object-cover border border-line shrink-0" />`
+            : '<span class="w-10 h-10 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center shrink-0"><i data-lucide="file" class="w-4 h-4"></i></span>'}
+          <div class="min-w-0">
+            <div class="text-[12px] font-medium text-ink truncate">${esc(a.name)}</div>
+            <div class="text-[10px] text-muted">${formatFileSize(a.size)}${a.isImage ? ' · فشرده‌شده' : ''}</div>
+          </div>
+        </div>
+        <button type="button" data-del-modal-attach="${idx}" aria-label="حذف پیوست" class="w-7 h-7 rounded-lg text-muted hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0">×</button>
+      </div>
+    `).join('');
+  }
+
+  function compressImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('خطا در خواندن تصویر'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('فرمت تصویر پشتیبانی نمی‌شود'));
+        img.onload = () => {
+          const maxDim = 1280;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          const estBytes = Math.round((dataUrl.length * 3) / 4);
+          resolve({
+            id: uid('att'),
+            name: file.name || `screenshot-${Date.now()}.jpg`,
+            type: 'image/jpeg',
+            size: estBytes,
+            isImage: true,
+            dataUrl,
+            addedAt: Date.now()
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function readGeneralFile(file) {
+    return new Promise((resolve, reject) => {
+      const MAX_BYTES = 1.5 * 1024 * 1024;
+      if (file.size > MAX_BYTES) {
+        reject(new Error(`حجم «${file.name}» بیش از ۱.۵ مگابایت است؛ برای فایل‌های حجیم لینک ابری را در فیلد لینک قرار دهید.`));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('خطا در خواندن فایل'));
+      reader.onload = () => {
+        resolve({
+          id: uid('att'),
+          name: file.name || 'file',
+          type: file.type || 'application/octet-stream',
+          size: file.size || 0,
+          isImage: false,
+          dataUrl: reader.result,
+          addedAt: Date.now()
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function processSelectedAttachments(fileList) {
+    if (!fileList || !fileList.length) return;
+    if (!ui.modalAttachments) ui.modalAttachments = [];
+    let added = 0;
+    for (let i = 0; i < fileList.length; i++) {
+      const f = fileList[i];
+      try {
+        const att = (f.type && f.type.startsWith('image/'))
+          ? await compressImageFile(f)
+          : await readGeneralFile(f);
+        ui.modalAttachments.push(att);
+        added++;
+      } catch (err) {
+        showToast(err.message || 'امکان افزودن این فایل نبود');
+      }
+    }
+    const box = document.getElementById('resAttachmentsPreview');
+    if (box) {
+      box.innerHTML = renderModalAttachmentsHtml();
+      if (window.lucide) lucide.createIcons();
+    }
+    if (added > 0) showToast(`${fmt(added)} پیوست اضافه شد`);
+  }
+
+  function openAttachmentLightbox(att) {
+    if (!att) return;
+    const lb = document.getElementById('attachmentLightbox');
+    const img = document.getElementById('lightboxImg');
+    const title = document.getElementById('lightboxTitle');
+    const dl = document.getElementById('lightboxDownloadBtn');
+    if (!lb || !img) return;
+    img.src = att.dataUrl;
+    img.alt = att.name || 'تصویر';
+    if (title) title.textContent = att.name || 'اسکرین‌شات';
+    if (dl) { dl.href = att.dataUrl; dl.download = att.name || 'saman-image.jpg'; }
+    lb.classList.remove('hidden');
+    lb.classList.add('flex');
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function closeAttachmentLightbox() {
+    const lb = document.getElementById('attachmentLightbox');
+    if (!lb) return;
+    lb.classList.add('hidden');
+    lb.classList.remove('flex');
   }
 
   function shiftDateKeyByDays(dateKey, deltaDays) {
@@ -2969,6 +3135,22 @@
           <div><label class="${labelCls}">کل صفحات یا قسمت‌ها</label><input name="progressTotal" type="number" min="0" value="${esc(item && item.progressTotal || '')}" placeholder="مثلاً ۲۸۰" class="${inputCls}" /></div>
         </div>
         <div><label class="${labelCls}">یادداشت کوتاه</label><textarea name="note" rows="2" placeholder="چرا مهم است یا چه زمانی بخوانم/بخرم..." class="w-full bg-subtle/70 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface">${esc(item && item.note || '')}</textarea></div>
+        <div class="rounded-2xl bg-subtle/55 border border-line/80 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <span class="text-[12px] font-semibold text-ink block">اسکرین‌شات و فایل‌های پیوست</span>
+              <span class="text-[10px] text-muted">عکس‌ها خودکار فشرده می‌شوند · در ویندوز با Ctrl+V هم می‌توانید اسکرین‌شات بچسبانید</span>
+            </div>
+            <label class="h-8 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+              <i data-lucide="paperclip" class="w-3.5 h-3.5"></i>
+              <span>+ افزودن فایل/عکس</span>
+              <input id="resAttachmentInput" type="file" multiple accept="image/*,.pdf,.doc,.docx,.txt,.md,.zip,.mp3,.m4a,.pptx,.xlsx" class="hidden" />
+            </label>
+          </div>
+          <div id="resAttachmentsPreview" class="space-y-1.5">
+            ${renderModalAttachmentsHtml()}
+          </div>
+        </div>
       `;
     } else if (ui.modalMode === 'mind') {
       const existingTags = Array.from(new Set([
@@ -3365,6 +3547,45 @@
       const box = document.getElementById('extraRemindersList');
       if (box) { box.innerHTML = renderExtraRemindersListHtml(); if (window.lucide) lucide.createIcons(); }
       showToast('یادآور اضافه شد');
+      return;
+    }
+
+    const delAttach = e.target.closest('[data-del-modal-attach]');
+    if (delAttach) {
+      const idx = parseInt(delAttach.getAttribute('data-del-modal-attach'), 10);
+      if (!isNaN(idx) && ui.modalAttachments) {
+        ui.modalAttachments.splice(idx, 1);
+        const box = document.getElementById('resAttachmentsPreview');
+        if (box) { box.innerHTML = renderModalAttachmentsHtml(); if (window.lucide) lucide.createIcons(); }
+      }
+      return;
+    }
+
+    const viewAtt = e.target.closest('[data-view-attach]');
+    if (viewAtt) {
+      const [rid, aid] = viewAtt.getAttribute('data-view-attach').split(':');
+      const r = (state.resources || []).find((x) => x.id === rid);
+      const att = r && (r.attachments || []).find((a) => a.id === aid);
+      if (att) openAttachmentLightbox(att);
+      return;
+    }
+
+    const dlAtt = e.target.closest('[data-download-attach]');
+    if (dlAtt) {
+      const [rid, aid] = dlAtt.getAttribute('data-download-attach').split(':');
+      const r = (state.resources || []).find((x) => x.id === rid);
+      const att = r && (r.attachments || []).find((a) => a.id === aid);
+      if (att && att.dataUrl) {
+        const a = document.createElement('a');
+        a.href = att.dataUrl;
+        a.download = att.name || 'saman-file';
+        a.click();
+      }
+      return;
+    }
+
+    if (e.target.closest('#closeLightboxBtn') || e.target.id === 'attachmentLightbox') {
+      closeAttachmentLightbox();
       return;
     }
 
@@ -3774,6 +3995,7 @@
           progressCurrent: Number(get('progressCurrent')) || 0,
           progressTotal: Number(get('progressTotal')) || 0,
           note: get('note'),
+          attachments: (ui.modalAttachments || []).slice(),
           updatedAt: Date.now()
         };
         if (ui.editingId) state.resources = state.resources.map((r) => (r.id === ui.editingId ? obj : r));
@@ -3888,6 +4110,11 @@
   render();
   syncNativeReminders();
   document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'resAttachmentInput') {
+      processSelectedAttachments(e.target.files);
+      e.target.value = '';
+      return;
+    }
     if (e.target && e.target.id === 'extraRemKindSel') {
       const isW = e.target.value === 'weekly';
       document.getElementById('extraRemDateWrap')?.classList.toggle('hidden', isW);
@@ -5046,6 +5273,24 @@
   if (syncConfig.token && syncConfig.gistId) {
     pullFromGist(true, false).catch(() => {});
   }
+  document.addEventListener('paste', (e) => {
+    const modal = document.getElementById('itemModal');
+    if (!modal || modal.classList.contains('hidden') || ui.modalMode !== 'resource') return;
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    const files = [];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file') {
+        const f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) {
+      e.preventDefault();
+      processSelectedAttachments(files);
+    }
+  });
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && syncConfig.token && syncConfig.gistId) {
       if (Date.now() - lastPullTs > 20000 && !syncInFlight) {
