@@ -33,35 +33,32 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/saman.css?v=7" />
+  <link rel="stylesheet" href="css/saman.css?v=10" />
 </head>
 <body class="min-h-screen pb-20 lg:pb-10">
-  <div class="max-w-4xl mx-auto px-4 sm:px-6">
-    <!-- MINIMAL TOP HEADER -->
-    <header class="sticky top-0 z-30 bg-canvas/95 backdrop-blur-sm py-3.5 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <button id="openMenuDrawerBtn" type="button" aria-label="منو، جستجو و تنظیمات" class="w-9 h-9 rounded-xl border border-line bg-surface text-ink hover:bg-subtle flex items-center justify-center shrink-0 transition-colors">
+  <div class="w-full max-w-2xl mx-auto px-4 sm:px-5" style="margin-left:auto;margin-right:auto;">
+    <!-- WARM COMPACT TOP BAR -->
+    <header class="sticky top-0 z-30 bg-canvas/90 backdrop-blur-md py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="openMenuDrawerBtn" type="button" aria-label="منو، جستجو و تنظیمات" class="w-9 h-9 rounded-2xl bg-surface text-ink shadow-sm border border-line hover:bg-subtle flex items-center justify-center shrink-0 transition-colors">
           <i data-lucide="menu" class="w-4 h-4"></i>
         </button>
-        <div class="flex items-baseline gap-2.5 min-w-0">
-          <h1 id="desktopHeaderTitle" class="text-[18px] font-semibold text-ink leading-tight truncate">امروز</h1>
-          <span id="desktopHeaderSub" class="text-[12px] text-muted truncate hidden sm:inline"></span>
-        </div>
+        <h1 id="desktopHeaderTitle" class="text-[16px] font-semibold text-ink leading-tight truncate">سامان</h1>
       </div>
 
-      <!-- DESKTOP MINIMAL INLINE NAV -->
-      <nav id="desktopNav" class="hidden lg:flex items-center gap-1" aria-label="ناوبری اصلی"></nav>
+      <!-- DESKTOP COMPACT PILL NAV -->
+      <nav id="desktopNav" class="hidden md:flex items-center gap-1 bg-surface/90 border border-line p-1 rounded-2xl shadow-sm" aria-label="ناوبری اصلی"></nav>
 
-      <div class="w-9 lg:hidden shrink-0"></div>
+      <span id="desktopHeaderSub" class="text-[11px] text-muted truncate md:hidden"></span>
     </header>
 
     <!-- MAIN WORKSPACE -->
-    <main id="mainContent" class="pt-2 space-y-5"></main>
+    <main id="mainContent" class="pt-1 pb-6 space-y-4"></main>
   </div>
 
   <!-- SLIDE-OVER MENU DRAWER (SEARCH + SETTINGS) -->
   <div id="menuDrawer" class="fixed inset-0 z-40 hidden justify-start bg-[#121A17]/35 backdrop-blur-[2px]">
-    <aside class="w-full max-w-[320px] h-full bg-surface border-l border-line p-5 flex flex-col justify-between overflow-y-auto drawer-enter">
+    <aside class="w-full max-w-[320px] h-full bg-surface border-l border-line p-5 flex flex-col justify-between overflow-y-auto">
       <div class="space-y-6">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2.5">
@@ -124,16 +121,16 @@
   </div>
 
   <!-- FLOATING ACTION BUTTON (BOTTOM-LEFT) -->
-  <button id="mobileQuickAddBtn" type="button" aria-label="ثبت جدید" title="ثبت جدید" class="fixed left-5 bottom-20 lg:bottom-7 z-30 w-13 h-13 rounded-full bg-brand-600 hover:bg-brand-700 active:scale-95 text-white shadow-md flex items-center justify-center transition-[transform,background-color] duration-150" style="width:52px;height:52px;">
+  <button id="mobileQuickAddBtn" type="button" aria-label="ثبت جدید" title="ثبت جدید" class="fab-warm fixed left-5 bottom-20 md:bottom-7 z-30 rounded-full bg-brand-600 hover:bg-brand-700 active:scale-95 text-white flex items-center justify-center transition-[transform,background-color] duration-150" style="width:56px;height:56px;">
     <i data-lucide="plus" class="w-6 h-6"></i>
   </button>
 
   <!-- MOBILE BOTTOM NAV (4 CLEAN PILLARS) -->
-  <nav id="mobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur-sm border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around" aria-label="منوی پایین"></nav>
+  <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur-md border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around" aria-label="منوی پایین"></nav>
 
   <!-- UNIVERSAL MODAL -->
   <div id="itemModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-[#121A17]/45 backdrop-blur-[2px] p-0 sm:p-4">
-    <div class="bg-surface w-full max-w-lg rounded-t-[28px] sm:rounded-2xl border border-line p-5 max-h-[90vh] overflow-y-auto modal-enter">
+    <div class="bg-surface w-full max-w-lg rounded-t-[28px] sm:rounded-2xl border border-line p-5 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between mb-4">
         <h2 id="itemModalTitle" class="text-[16px] font-semibold text-ink">ثبت مورد جدید</h2>
         <button id="closeItemModalBtn" type="button" aria-label="بستن" class="w-9 h-9 rounded-xl bg-subtle text-muted hover:text-ink flex items-center justify-center">
@@ -162,6 +159,6 @@
   <!-- TOAST -->
   <div id="toastEl" class="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-[#1B2421] text-white text-[13px] font-semibold shadow-lg"></div>
   <script>window.SAMAN_PWA_MODE = true;</script>
-  <script src="js/saman-app.js?v=7"></script>
+  <script src="js/saman-app.js?v=10"></script>
 </body>
 </html>
