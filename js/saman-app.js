@@ -305,6 +305,10 @@
     resCatFilter: 'همه',
     resStatusFilter: 'all',
     mindTagFilter: 'همه',
+    mindSearch: '',
+    mindView: 'cards',
+    mindSort: 'updated',
+    mindResourceFilter: '',
     familySub: 'shopping', // shopping | outings | familyTasks
     selectedClassDay: initToday.faWeekdayIndex,
     taskFilter: 'all',
@@ -2066,7 +2070,7 @@
                 })() : ''}
                 ${(() => {
                   const linkedCnt = state.mindNotes.filter((n) => n.resourceId === r.id).length;
-                  return linkedCnt > 0 ? `<div class="text-[11px] text-brand-700 font-medium">${fmt(linkedCnt)} یادداشت متصل در ذهن</div>` : '';
+                  return linkedCnt > 0 ? `<button type="button" data-open-res-notes="${r.id}" class="text-[11px] text-brand-700 hover:underline font-medium inline-flex items-center gap-1"><i data-lucide="file-text" class="w-3 h-3"></i><span>${fmt(linkedCnt)} یادداشت متصل در ذهن</span></button>` : '';
                 })()}
               </div>
               <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-line/70 flex-wrap">
@@ -2087,55 +2091,147 @@
       `;
     }
 
-    const tags = ['همه', ...MIND_TAGS];
-    const filtered = state.mindNotes
-      .filter((n) => ui.mindTagFilter === 'همه' || n.tag === ui.mindTagFilter)
+    const allNotes = state.mindNotes || [];
+    const tagCounts = {};
+    allNotes.forEach((n) => {
+      getNoteTags(n).forEach((t) => { tagCounts[t] = (tagCounts[t] || 0) + 1; });
+    });
+    const sortedTagNames = Object.keys(tagCounts).sort((a, b) => tagCounts[b] - tagCounts[a] || a.localeCompare(b, 'fa'));
+    if (ui.mindTagFilter !== 'همه' && !tagCounts[ui.mindTagFilter]) ui.mindTagFilter = 'همه';
+
+    const q = (ui.mindSearch || '').trim().toLowerCase();
+    const resMap = {};
+    (state.resources || []).forEach((r) => { resMap[r.id] = r; });
+    const activeResObj = ui.mindResourceFilter ? resMap[ui.mindResourceFilter] : null;
+
+    const filtered = allNotes
+      .filter((n) => {
+        if (ui.mindTagFilter !== 'همه' && !getNoteTags(n).includes(ui.mindTagFilter)) return false;
+        if (ui.mindResourceFilter && n.resourceId !== ui.mindResourceFilter) return false;
+        if (q) {
+          const hay = (n.title + ' ' + (n.content || '') + ' ' + getNoteTags(n).join(' ') + ' ' + (n.resourceId && resMap[n.resourceId] ? resMap[n.resourceId].title : '')).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
       .slice()
-      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+      .sort((a, b) => {
+        if ((b.pinned ? 1 : 0) !== (a.pinned ? 1 : 0)) return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (ui.mindSort === 'title') return (a.title || '').localeCompare(b.title || '', 'fa');
+        return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+      });
+
+    const isList = ui.mindView === 'list';
 
     return subBar + `
-      <div class="card-clean rounded-2xl p-4 space-y-3">
+      <div class="card-clean rounded-[24px] p-4 sm:p-5 space-y-3.5">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h2 class="text-[15px] font-semibold text-ink">تخلیه ذهن، یادداشت مطالعه و پژوهش</h2>
-            <p class="text-[11px] text-muted mt-0.5">نکات کتاب‌ها، تأملات و سوالات ذهنی را اینجا ثبت کنید و در صورت نیاز به ایده تبدیل کنید.</p>
+            <h2 class="text-[15px] font-semibold text-ink">یادداشت‌های حرفه‌ای و پایگاه دانش</h2>
+            <p class="text-[11px] text-muted mt-0.5">${fmt(allNotes.length)} یادداشت در ${fmt(sortedTagNames.length)} برچسب — آماده خروجی Obsidian</p>
           </div>
-          <button type="button" data-open-modal="mind" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-bold">+ یادداشت جدید</button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-export-notes-batch="1" title="دانلود خروجی گروهی Markdown برای Obsidian" class="h-9 px-3 rounded-xl bg-subtle hover:bg-brand-50 text-ink hover:text-brand-700 text-[11px] font-medium flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>خروجی MD</span>
+            </button>
+            <button type="button" data-open-modal="mind" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-medium">+ یادداشت جدید</button>
+          </div>
         </div>
-        <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
-          ${tags.map((t) => `
-            <button type="button" data-mind-tag="${t}" class="h-8 px-3 rounded-xl text-[11px] font-bold shrink-0 ${
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="relative flex-1 min-w-[180px]">
+            <i data-lucide="search" class="w-4 h-4 text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="mindSearchInput" type="search" value="${esc(ui.mindSearch || '')}" placeholder="جستجو در عنوان، متن یا #برچسب..." class="w-full h-9 bg-subtle/70 border border-transparent focus:border-line focus:bg-surface rounded-xl pr-9 pl-3 text-[12px] text-ink placeholder:text-muted/80 focus:outline-none" />
+          </div>
+          <div class="flex items-center gap-1 bg-subtle/80 p-1 rounded-xl">
+            <button type="button" data-mind-view="cards" title="نمای کارتی" class="w-7 h-7 rounded-lg flex items-center justify-center ${!isList ? 'bg-surface text-brand-700 shadow-sm' : 'text-muted hover:text-ink'}"><i data-lucide="layout-grid" class="w-3.5 h-3.5"></i></button>
+            <button type="button" data-mind-view="list" title="نمای لیستی فشرده" class="w-7 h-7 rounded-lg flex items-center justify-center ${isList ? 'bg-surface text-brand-700 shadow-sm' : 'text-muted hover:text-ink'}"><i data-lucide="list" class="w-3.5 h-3.5"></i></button>
+          </div>
+          <button type="button" data-mind-sort-toggle="1" class="h-9 px-2.5 rounded-xl bg-subtle/80 hover:bg-subtle text-[11px] text-muted hover:text-ink flex items-center gap-1">
+            <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>
+            <span>${ui.mindSort === 'title' ? 'الفبایی' : 'جدیدترین'}</span>
+          </button>
+        </div>
+
+        ${activeResObj ? `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-brand-50 text-brand-700 text-[11px] font-medium">
+            <span class="truncate">فیلتر منبع: ${esc(activeResObj.title)}</span>
+            <button type="button" data-clear-res-filter="1" class="shrink-0 underline">حذف فیلتر</button>
+          </div>
+        ` : ''}
+
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" data-mind-tag="همه" class="h-8 px-3 rounded-xl text-[11px] font-semibold shrink-0 flex items-center gap-1.5 ${
+            ui.mindTagFilter === 'همه' ? 'bg-brand-600 text-white' : 'bg-subtle text-muted hover:text-ink'
+          }"><span>همه</span><span class="opacity-80">(${fmt(allNotes.length)})</span></button>
+          ${sortedTagNames.map((t) => `
+            <button type="button" data-mind-tag="${esc(t)}" class="h-8 px-3 rounded-xl text-[11px] font-semibold shrink-0 flex items-center gap-1 ${
               ui.mindTagFilter === t ? 'bg-brand-600 text-white' : 'bg-subtle text-muted hover:text-ink'
-            }">${t}</button>
+            }"><span>#${esc(t)}</span><span class="opacity-75">(${fmt(tagCounts[t])})</span></button>
           `).join('')}
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        ${filtered.length ? filtered.map((n) => `
-          <article class="card-clean rounded-2xl p-4 space-y-2.5 flex flex-col justify-between">
-            <div class="space-y-2">
-              <div class="flex items-start justify-between gap-2">
-                <h3 class="text-[14px] font-semibold text-ink">${esc(n.title)}</h3>
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-brand-50 text-brand-700 shrink-0">${esc(n.tag)}</span>
+      <div class="${isList ? 'space-y-2.5' : 'grid grid-cols-1 md:grid-cols-2 gap-3.5'}">
+        ${filtered.length ? filtered.map((n) => {
+          const nTags = getNoteTags(n);
+          const linkedRes = n.resourceId ? resMap[n.resourceId] : null;
+          const dateLabel = n.updatedAt || n.createdAt ? formatJalaliShortDate(n.updatedAt || n.createdAt) : '';
+          if (isList) {
+            return `
+              <article class="card-clean rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    ${n.pinned ? '<i data-lucide="pin" class="w-3.5 h-3.5 text-brand-700 shrink-0"></i>' : ''}
+                    <h3 class="text-[13px] font-semibold text-ink truncate">${esc(n.title)}</h3>
+                    ${dateLabel ? `<span class="text-[10px] text-muted">${dateLabel}</span>` : ''}
+                  </div>
+                  <p class="text-[12px] text-muted truncate">${esc((n.content || '').replace(/\n+/g, ' '))}</p>
+                  <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                    ${nTags.map((t) => `<button type="button" data-mind-tag="${esc(t)}" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 hover:bg-brand-100">#${esc(t)}</button>`).join('')}
+                    ${linkedRes ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-subtle text-ink inline-flex items-center gap-1"><i data-lucide="book-open" class="w-2.5 h-2.5"></i>${esc(linkedRes.title)}</span>` : ''}
+                  </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" data-export-note-md="${n.id}" title="دانلود Markdown برای Obsidian" class="w-8 h-8 rounded-xl bg-subtle text-muted hover:text-brand-700 flex items-center justify-center"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>
+                  <button type="button" data-edit-item="mind:${n.id}" title="ویرایش" class="w-8 h-8 rounded-xl bg-subtle text-ink flex items-center justify-center"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                  <button type="button" data-delete-item="mindNotes:${n.id}" title="حذف" class="w-8 h-8 rounded-xl text-muted hover:text-rose-600 flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>
+              </article>
+            `;
+          }
+          return `
+            <article class="card-clean rounded-[24px] p-4 space-y-3 flex flex-col justify-between">
+              <div class="space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="text-[14px] font-semibold text-ink leading-snug">${esc(n.title)}</h3>
+                    ${dateLabel ? `<div class="text-[10px] text-muted mt-0.5">${dateLabel}</div>` : ''}
+                  </div>
+                  <button type="button" data-pin-mind="${n.id}" title="${n.pinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}" class="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${n.pinned ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-subtle hover:text-ink'}">
+                    <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${nTags.map((t) => `<button type="button" data-mind-tag="${esc(t)}" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 hover:bg-brand-100">#${esc(t)}</button>`).join('')}
+                  ${linkedRes ? `<button type="button" data-open-res-notes="${linkedRes.id}" class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-subtle text-ink hover:bg-brand-50 hover:text-brand-700 inline-flex items-center gap-1 max-w-full truncate"><i data-lucide="book-open" class="w-2.5 h-2.5 shrink-0"></i><span class="truncate">${esc(linkedRes.title)}</span></button>` : ''}
+                </div>
+                <div class="text-[13px] text-muted leading-relaxed space-y-1.5">${renderNoteMarkdown(n.id, n.content)}</div>
               </div>
-              <p class="text-[13px] text-muted leading-relaxed whitespace-pre-line">${esc(n.content)}</p>
-            </div>
-            <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-line/70 flex-wrap">
-              <div class="flex items-center gap-2">
-                <button type="button" data-pin-mind="${n.id}" class="text-[11px] font-bold flex items-center gap-1 ${n.pinned ? 'text-brand-700' : 'text-muted hover:text-ink'}">
-                  <i data-lucide="pin" class="w-3.5 h-3.5"></i>
-                  <span>${n.pinned ? 'سنجاق شده' : 'سنجاق'}</span>
-                </button>
-                <button type="button" data-mind-to-idea="${n.id}" class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slateIndigo-50 text-slateIndigo-700 hover:bg-slateIndigo-100">تبدیل به ایده</button>
+              <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-line/70 flex-wrap">
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-export-note-md="${n.id}" title="دانلود Markdown برای Obsidian" class="h-7 px-2 rounded-lg bg-subtle text-ink hover:bg-brand-50 hover:text-brand-700 text-[11px] font-medium inline-flex items-center gap-1"><i data-lucide="download" class="w-3 h-3"></i><span>MD</span></button>
+                  <button type="button" data-mind-to-idea="${n.id}" class="h-7 px-2 rounded-lg bg-slateIndigo-50 text-slateIndigo-700 hover:bg-slateIndigo-100 text-[11px] font-medium">تبدیل به ایده</button>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" data-edit-item="mind:${n.id}" title="ویرایش" class="w-7 h-7 rounded-lg bg-subtle text-ink flex items-center justify-center"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                  <button type="button" data-delete-item="mindNotes:${n.id}" title="حذف" class="w-7 h-7 rounded-lg text-muted hover:text-rose-600 flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>
               </div>
-              <div class="flex items-center gap-1">
-                <button type="button" data-edit-item="mind:${n.id}" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-subtle text-ink">ویرایش</button>
-                <button type="button" data-delete-item="mindNotes:${n.id}" class="text-[11px] font-bold px-2.5 py-1 rounded-lg text-rose-700 hover:bg-rose-50">حذف</button>
-              </div>
-            </div>
-          </article>
-        `).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">یادداشتی در این دسته وجود ندارد.</div>'}
+            </article>
+          `;
+        }).join('') : '<div class="md:col-span-2 card-clean rounded-2xl py-10 text-center text-[13px] text-muted">یادداشتی با این فیلتر پیدا نشد.</div>'}
       </div>
     `;
   }
@@ -2257,8 +2353,9 @@
         hits.push({ section: r.category || 'منبع', title: r.title, meta: r.recommender || '', jump: 'mind:resources' });
     });
     state.mindNotes.forEach((n) => {
-      if ((n.title + ' ' + (n.content || '') + ' ' + (n.tag || '')).toLowerCase().includes(q))
-        hits.push({ section: 'یادداشت ذهنی', title: n.title, meta: n.tag, jump: 'mind:notes' });
+      const nTags = getNoteTags(n);
+      if ((n.title + ' ' + (n.content || '') + ' ' + nTags.join(' ')).toLowerCase().includes(q))
+        hits.push({ section: 'یادداشت', title: n.title, meta: nTags.map((t) => '#' + t).join(' '), jump: 'mind:notes' });
     });
     state.goals.forEach((g) => {
       if (g.title.toLowerCase().includes(q))
@@ -2504,12 +2601,41 @@
         <div><label class="${labelCls}">یادداشت کوتاه</label><textarea name="note" rows="2" placeholder="چرا مهم است یا چه زمانی بخوانم/بخرم..." class="w-full bg-subtle/70 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface">${esc(item && item.note || '')}</textarea></div>
       `;
     } else if (ui.modalMode === 'mind') {
+      const existingTags = Array.from(new Set([
+        ...MIND_TAGS,
+        ...(state.mindNotes || []).flatMap((n) => getNoteTags(n))
+      ])).slice(0, 14);
+      const curTagsStr = item ? getNoteTags(item).join('، ') : (ui.mindTagFilter && ui.mindTagFilter !== 'همه' ? ui.mindTagFilter : '');
+      const curResId = (item && item.resourceId) || ui.pendingNoteResourceId || '';
       fields = `
-        <div><label class="${labelCls}">عنوان یادداشت یا برنامه ذهنی</label><input name="title" required value="${esc(item && item.title || '')}" placeholder="مثلاً تمرکز این ماه..." class="${inputCls}" /></div>
-        <div><label class="${labelCls}">دسته‌بندی</label><select name="tag" class="${inputCls}">
-          ${MIND_TAGS.map((t) => `<option value="${t}"${item && item.tag === t ? ' selected' : ''}>${t}</option>`).join('')}
-        </select></div>
-        <div><label class="${labelCls}">شرح و جزئیات</label><textarea name="content" rows="4" required placeholder="افکار، سوالات یا برنامه ذهنی خود را بنویسید..." class="w-full bg-subtle/70 border border-line rounded-2xl p-3.5 text-[13px] text-ink focus:outline-none focus:bg-surface">${esc(item && item.content || '')}</textarea></div>
+        <div><label class="${labelCls}">عنوان یادداشت</label><input name="title" required value="${esc(item && item.title || '')}" placeholder="مثلاً خلاصه فصل دوم پوپر یا برنامه این ماه..." class="${inputCls}" /></div>
+        <div class="space-y-2">
+          <label class="${labelCls}">برچسب‌ها (با ویرگول یا # جدا کنید)</label>
+          <input id="mindTagsInput" name="tags" value="${esc(curTagsStr)}" placeholder="مثلاً پژوهش، فلسفه-علم، سمینار" class="${inputCls}" />
+          <div class="flex gap-1.5 flex-wrap">
+            ${existingTags.map((t) => `<button type="button" data-add-tag-chip="${esc(t)}" class="px-2.5 py-1 rounded-full bg-subtle hover:bg-brand-50 hover:text-brand-700 text-[10px] font-semibold text-muted">+ #${esc(t)}</button>`).join('')}
+          </div>
+        </div>
+        <div>
+          <label class="${labelCls}">اتصال به کتاب، مقاله یا منبع (اختیاری)</label>
+          <select name="resourceId" class="${inputCls}">
+            <option value="">بدون اتصال به منبع</option>
+            ${(state.resources || []).map((r) => `<option value="${r.id}"${curResId === r.id ? ' selected' : ''}>${esc(r.title)} (${esc(r.category)})</option>`).join('')}
+          </select>
+        </div>
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <label class="${labelCls} !mb-0">متن یادداشت (پشتیبانی از Markdown و چک‌لیست)</label>
+            <div class="flex items-center gap-1">
+              <button type="button" data-md-fmt="bold" title="بولد" class="h-7 px-2 rounded-lg bg-subtle hover:bg-brand-50 hover:text-brand-700 text-[11px] font-bold text-ink">B</button>
+              <button type="button" data-md-fmt="heading" title="تیتر" class="h-7 px-2 rounded-lg bg-subtle hover:bg-brand-50 hover:text-brand-700 text-[11px] font-bold text-ink">H</button>
+              <button type="button" data-md-fmt="bullet" title="لیست بولت" class="h-7 px-2 rounded-lg bg-subtle hover:bg-brand-50 hover:text-brand-700 text-[11px] font-bold text-ink">•</button>
+              <button type="button" data-md-fmt="check" title="چک‌لیست قابل تیک‌زدن" class="h-7 px-2 rounded-lg bg-subtle hover:bg-brand-50 hover:text-brand-700 text-[11px] font-bold text-ink">☑</button>
+              <button type="button" data-md-fmt="quote" title="نقل‌قول" class="h-7 px-2 rounded-lg bg-subtle hover:bg-brand-50 hover:text-brand-700 text-[11px] font-bold text-ink">❝</button>
+            </div>
+          </div>
+          <textarea id="mindContentTextarea" name="content" rows="6" required placeholder="یادداشت، نقل‌قول (>) یا چک‌لیست (- [ ] مورد اول) را اینجا بنویسید..." class="w-full bg-subtle/70 border border-line rounded-2xl p-3.5 text-[13px] text-ink leading-relaxed focus:outline-none focus:bg-surface">${esc(item && item.content || '')}</textarea>
+        </div>
       `;
     } else if (ui.modalMode === 'goal') {
       fields = `
@@ -3187,11 +3313,17 @@
         if (ui.editingId) state.resources = state.resources.map((r) => (r.id === ui.editingId ? obj : r));
         else state.resources.unshift(obj);
       } else if (ui.modalMode === 'mind') {
+        const contentVal = get('content');
+        const parsedTags = parseTagsInput(get('tags'), contentVal);
+        const primaryTag = parsedTags[0] || 'یادداشت';
+        const resId = get('resourceId') || ui.pendingNoteResourceId || '';
+        const nowTs = Date.now();
         if (ui.editingId) {
-          state.mindNotes = state.mindNotes.map((n) => (n.id === ui.editingId ? Object.assign({}, n, { title: get('title'), tag: get('tag'), content: get('content') }) : n));
+          state.mindNotes = state.mindNotes.map((n) => (n.id === ui.editingId ? Object.assign({}, n, { title: get('title'), tag: primaryTag, tags: parsedTags, resourceId: resId, content: contentVal, updatedAt: nowTs }) : n));
         } else {
-          state.mindNotes.unshift({ id: uid('mn'), title: get('title'), tag: get('tag'), content: get('content'), resourceId: ui.pendingNoteResourceId || '', pinned: false, createdAt: Date.now() }); ui.pendingNoteResourceId = '';
+          state.mindNotes.unshift({ id: uid('mn'), title: get('title'), tag: primaryTag, tags: parsedTags, resourceId: resId, content: contentVal, pinned: false, createdAt: nowTs, updatedAt: nowTs });
         }
+        ui.pendingNoteResourceId = '';
       } else if (ui.modalMode === 'goal') {
         if (ui.editingId) {
           state.goals = state.goals.map((g) => (g.id === ui.editingId ? Object.assign({}, g, { title: get('title'), horizon: get('horizon') || 'میان‌مدت', targetDate: get('targetDate') }) : g));
@@ -3506,6 +3638,224 @@
       render();
       closeShutdownModal();
       showToast('مرور شبانه ذخیره شد. شب آرامی داشته باشید');
+    }
+  });
+
+  // --- Pro Notes Helpers (Multi-Tag, Rich Markdown + Interactive Checklists, Obsidian Export) ---
+  function getNoteTags(n) {
+    if (!n) return [];
+    if (Array.isArray(n.tags) && n.tags.length) return n.tags.filter(Boolean);
+    if (n.tag) return [n.tag];
+    return ['یادداشت'];
+  }
+
+  function parseTagsInput(rawTags, contentText) {
+    const out = [];
+    const pushTag = (t) => {
+      const clean = String(t || '').replace(/^#+/, '').trim();
+      if (clean && !out.includes(clean)) out.push(clean);
+    };
+    String(rawTags || '').split(/[,،\n]+/).forEach((part) => {
+      if (part.includes('#')) {
+        part.split(/\s+/).forEach(pushTag);
+      } else {
+        pushTag(part);
+      }
+    });
+    // Also pick up inline #hashtags written inside content
+    const inlineMatches = String(contentText || '').match(/#([\u0600-\u06FF\w\-]+)/g);
+    if (inlineMatches) inlineMatches.forEach(pushTag);
+    return out.length ? out : ['یادداشت'];
+  }
+
+  function formatJalaliShortDate(ts) {
+    try {
+      const d = new Date(ts);
+      const j = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+      return `${fmt(j.jd)} ${JALALI_MONTHS[j.jm - 1]} ${fmt(j.jy)}`;
+    } catch (e) { return ''; }
+  }
+
+  function formatInlineMd(escapedText) {
+    return escapedText
+      .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-ink">$1</strong>')
+      .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-subtle text-ink text-[11px]" dir="ltr">$1</code>');
+  }
+
+  function renderNoteMarkdown(noteId, rawContent) {
+    const lines = String(rawContent || '').split('\n');
+    return lines.map((line, idx) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '<div class="h-1"></div>';
+      const chk = line.match(/^\s*[-*]\s*\[([ xX])\]\s*(.*)$/);
+      if (chk) {
+        const isDone = chk[1].toLowerCase() === 'x';
+        return `
+          <button type="button" data-note-check="${noteId}:${idx}" class="w-full text-right flex items-start gap-2 py-0.5 hover:text-ink transition-colors">
+            <span class="w-4 h-4 mt-0.5 rounded border flex items-center justify-center shrink-0 ${isDone ? 'bg-brand-600 border-brand-600 text-white' : 'border-brand-600/50 bg-surface'}">${isDone ? '✓' : ''}</span>
+            <span class="${isDone ? 'line-through opacity-70' : 'text-ink'}">${formatInlineMd(esc(chk[2]))}</span>
+          </button>
+        `;
+      }
+      const hMatch = line.match(/^\s*#{1,3}\s+(.*)$/);
+      if (hMatch) {
+        return `<div class="text-[13px] font-semibold text-ink pt-1">${formatInlineMd(esc(hMatch[1]))}</div>`;
+      }
+      const qMatch = line.match(/^\s*>\s?(.*)$/);
+      if (qMatch) {
+        return `<div class="border-r-2 border-brand-600/50 bg-subtle/50 pr-2.5 pl-2 py-1 rounded-l-lg text-[12px] text-ink/90">${formatInlineMd(esc(qMatch[1]))}</div>`;
+      }
+      const bMatch = line.match(/^\s*[-*•]\s+(.*)$/);
+      if (bMatch) {
+        return `<div class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-brand-600/70 mt-2 shrink-0"></span><span>${formatInlineMd(esc(bMatch[1]))}</span></div>`;
+      }
+      return `<div>${formatInlineMd(esc(line))}</div>`;
+    }).join('');
+  }
+
+  function buildObsidianNoteMd(n) {
+    const tags = getNoteTags(n);
+    const resObj = n.resourceId ? (state.resources || []).find((r) => r.id === n.resourceId) : null;
+    const createdStr = n.createdAt ? new Date(n.createdAt).toISOString().slice(0, 10) : getTodayMeta().dateKey;
+    const updatedStr = n.updatedAt ? new Date(n.updatedAt).toISOString().slice(0, 10) : createdStr;
+    const lines = [
+      '---',
+      `title: "${String(n.title || 'یادداشت').replace(/"/g, '\\"')}"`,
+      `created: ${createdStr}`,
+      `updated: ${updatedStr}`,
+      `tags: [${tags.map((t) => `"${t}"`).join(', ')}]`
+    ];
+    if (resObj) lines.push(`source: "${String(resObj.title).replace(/"/g, '\\"')}"`);
+    lines.push('---', '', `# ${n.title || 'یادداشت'}`, '', n.content || '', '');
+    return lines.join('\n');
+  }
+
+  function downloadMdFile(filename, content) {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
+  function insertMdFormatting(fmtType) {
+    const ta = document.getElementById('mindContentTextarea');
+    if (!ta) return;
+    const start = ta.selectionStart || 0;
+    const end = ta.selectionEnd || 0;
+    const val = ta.value;
+    const sel = val.slice(start, end);
+    let insert = '';
+    if (fmtType === 'bold') insert = `**${sel || 'متن مهم'}**`;
+    else if (fmtType === 'heading') insert = `\n## ${sel || 'عنوان بخش'}\n`;
+    else if (fmtType === 'bullet') insert = `\n- ${sel || 'نکته کلیدی'}`;
+    else if (fmtType === 'check') insert = `\n- [ ] ${sel || 'مورد قابل پیگیری'}`;
+    else if (fmtType === 'quote') insert = `\n> ${sel || 'نقل‌قول یا نکته برگزیده'}`;
+    ta.value = val.slice(0, start) + insert + val.slice(end);
+    ta.focus();
+    const pos = start + insert.length;
+    ta.setSelectionRange(pos, pos);
+  }
+
+  // Pro Notes interactive event handlers
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'mindSearchInput') {
+      const pos = e.target.selectionStart;
+      ui.mindSearch = e.target.value;
+      render();
+      const el = document.getElementById('mindSearchInput');
+      if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (err) {} }
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const mv = e.target.closest('[data-mind-view]');
+    if (mv) { ui.mindView = mv.getAttribute('data-mind-view'); render(); return; }
+
+    if (e.target.closest('[data-mind-sort-toggle]')) {
+      ui.mindSort = ui.mindSort === 'updated' ? 'title' : 'updated';
+      render();
+      return;
+    }
+
+    const openResNotes = e.target.closest('[data-open-res-notes]');
+    if (openResNotes) {
+      ui.tab = 'mind';
+      ui.mindSub = 'notes';
+      ui.mindResourceFilter = openResNotes.getAttribute('data-open-res-notes');
+      ui.mindTagFilter = 'همه';
+      render();
+      return;
+    }
+
+    if (e.target.closest('[data-clear-res-filter]')) {
+      ui.mindResourceFilter = '';
+      render();
+      return;
+    }
+
+    const tagChip = e.target.closest('[data-add-tag-chip]');
+    if (tagChip) {
+      const inp = document.getElementById('mindTagsInput');
+      const t = tagChip.getAttribute('data-add-tag-chip');
+      if (inp && t) {
+        const cur = parseTagsInput(inp.value, '').filter((x) => inp.value.trim() ? true : false);
+        if (!cur.includes(t)) cur.push(t);
+        inp.value = cur.join('، ');
+      }
+      return;
+    }
+
+    const mdBtn = e.target.closest('[data-md-fmt]');
+    if (mdBtn) { insertMdFormatting(mdBtn.getAttribute('data-md-fmt')); return; }
+
+    const chkBtn = e.target.closest('[data-note-check]');
+    if (chkBtn) {
+      const [nid, idxStr] = chkBtn.getAttribute('data-note-check').split(':');
+      const idx = parseInt(idxStr, 10);
+      const note = (state.mindNotes || []).find((n) => n.id === nid);
+      if (note && !isNaN(idx)) {
+        const lines = String(note.content || '').split('\n');
+        if (lines[idx] !== undefined) {
+          if (/\[ \]/.test(lines[idx])) lines[idx] = lines[idx].replace(/\[ \]/, '[x]');
+          else if (/\[[xX]\]/.test(lines[idx])) lines[idx] = lines[idx].replace(/\[[xX]\]/, '[ ]');
+          note.content = lines.join('\n');
+          note.updatedAt = Date.now();
+          persist(false);
+          render();
+        }
+      }
+      return;
+    }
+
+    const expSingle = e.target.closest('[data-export-note-md]');
+    if (expSingle) {
+      const n = (state.mindNotes || []).find((x) => x.id === expSingle.getAttribute('data-export-note-md'));
+      if (n) {
+        const safeName = (n.title || 'saman-note').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 48);
+        downloadMdFile(`${safeName}.md`, buildObsidianNoteMd(n));
+        showToast('فایل Markdown یادداشت برای Obsidian دانلود شد');
+      }
+      return;
+    }
+
+    if (e.target.closest('[data-export-notes-batch]')) {
+      const notes = (state.mindNotes || []).filter((n) => {
+        if (ui.mindTagFilter !== 'همه' && !getNoteTags(n).includes(ui.mindTagFilter)) return false;
+        if (ui.mindResourceFilter && n.resourceId !== ui.mindResourceFilter) return false;
+        return true;
+      });
+      if (!notes.length) { showToast('یادداشتی برای خروجی وجود ندارد'); return; }
+      const label = ui.mindTagFilter !== 'همه' ? ui.mindTagFilter : 'همه-یادداشت‌ها';
+      const header = `---\ntitle: "مجموعه یادداشت‌های سامان — ${label}"\nexported: ${getTodayMeta().dateKey}\ncount: ${notes.length}\n---\n\n# یادداشت‌های سامان (${label})\n\n`;
+      const body = notes.map((n) => {
+        const tLine = getNoteTags(n).map((t) => `#${t}`).join(' ');
+        return `## ${n.title}\n${tLine}\n\n${n.content || ''}\n`;
+      }).join('\n---\n\n');
+      downloadMdFile(`saman-notes-${label}.md`, header + body);
+      showToast(`خروجی Markdown شامل ${fmt(notes.length)} یادداشت دانلود شد`);
+      return;
     }
   });
 
