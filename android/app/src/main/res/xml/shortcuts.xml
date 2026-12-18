@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_task"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="کار امروز"
+        android:shortcutLongLabel="ثبت سریع کار امروز">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.saman.app"
+            android:targetClass="ir.saman.app.MainActivity">
+            <extra android:name="quick_action" android:value="task" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_idea"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="ایده جدید"
+        android:shortcutLongLabel="ثبت سریع ایده جدید">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.saman.app"
+            android:targetClass="ir.saman.app.MainActivity">
+            <extra android:name="quick_action" android:value="idea" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_shopping"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="لیست خرید"
+        android:shortcutLongLabel="افزودن به لیست خرید">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.saman.app"
+            android:targetClass="ir.saman.app.MainActivity">
+            <extra android:name="quick_action" android:value="shopping" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_resource"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="کتاب و منبع"
+        android:shortcutLongLabel="ثبت کتاب، مقاله یا فیلم">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.saman.app"
+            android:targetClass="ir.saman.app.MainActivity">
+            <extra android:name="quick_action" android:value="resource" />
+        </intent>
+    </shortcut>
+</shortcuts>

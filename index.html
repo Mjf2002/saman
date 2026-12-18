@@ -33,7 +33,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/saman.css?v=12" />
+  <link rel="stylesheet" href="css/saman.css?v=13" />
 </head>
 <body class="min-h-screen pb-20 lg:pb-10">
   <div class="w-full max-w-2xl mx-auto px-4 sm:px-5" style="margin-left:auto;margin-right:auto;">
@@ -142,6 +142,63 @@
     </div>
   </div>
 
+  <!-- FOCUS TIMER (POMODORO) MODAL -->
+  <div id="focusModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#121A17]/50 backdrop-blur-[2px] p-4">
+    <div class="bg-surface w-full max-w-sm rounded-[28px] border border-line p-6 text-center space-y-5 modal-enter">
+      <div class="flex items-center justify-between">
+        <span class="text-[12px] font-semibold text-brand-700 bg-brand-50 px-2.5 py-1 rounded-full">حالت تمرکز عمیق</span>
+        <button id="closeFocusModalBtn" type="button" aria-label="بستن" class="w-8 h-8 rounded-xl bg-subtle text-muted hover:text-ink flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="focusTaskTitle" class="text-[15px] font-semibold text-ink line-clamp-2">جلسه تمرکز</div>
+      <div class="flex items-center justify-center gap-1.5">
+        <button type="button" data-focus-preset="15" class="h-8 px-3 rounded-xl bg-subtle text-[12px] font-medium text-ink hover:bg-brand-50 hover:text-brand-700">۱۵ دقیقه</button>
+        <button type="button" data-focus-preset="25" class="h-8 px-3 rounded-xl bg-brand-600 text-[12px] font-medium text-white">۲۵ دقیقه</button>
+        <button type="button" data-focus-preset="45" class="h-8 px-3 rounded-xl bg-subtle text-[12px] font-medium text-ink hover:bg-brand-50 hover:text-brand-700">۴۵ دقیقه</button>
+      </div>
+      <div class="relative w-44 h-44 mx-auto flex items-center justify-center">
+        <svg class="w-44 h-44 -rotate-90" viewBox="0 0 160 160">
+          <circle cx="80" cy="80" r="70" fill="none" stroke="var(--bg-subtle)" stroke-width="8"></circle>
+          <circle id="focusRingProgress" cx="80" cy="80" r="70" fill="none" stroke="var(--brand-600)" stroke-width="8" stroke-linecap="round" stroke-dasharray="439.8" stroke-dashoffset="0"></circle>
+        </svg>
+        <div id="focusTimerDisplay" dir="ltr" class="absolute text-[34px] font-semibold text-ink">25:00</div>
+      </div>
+      <div class="flex items-center justify-center gap-2">
+        <button id="focusToggleBtn" type="button" class="h-11 px-6 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-[13px] font-medium flex-1">شروع تمرکز</button>
+        <button id="focusFinishBtn" type="button" class="h-11 px-4 rounded-2xl bg-subtle text-ink hover:bg-brand-50 hover:text-brand-700 text-[12px] font-medium">ثبت زمان</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- EVENING SHUTDOWN 2-MINUTE REVIEW MODAL -->
+  <div id="shutdownModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-[#121A17]/50 backdrop-blur-[2px] p-0 sm:p-4">
+    <div class="bg-surface w-full max-w-md rounded-t-[28px] sm:rounded-[28px] border border-line p-5 space-y-4 max-h-[90vh] overflow-y-auto modal-enter">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-[16px] font-semibold text-ink">مرور شبانه ۲ دقیقه‌ای</h3>
+          <p class="text-[11px] text-muted mt-0.5">بستن آرام امروز و آماده‌سازی ذهن برای فردا</p>
+        </div>
+        <button id="closeShutdownModalBtn" type="button" aria-label="بستن" class="w-8 h-8 rounded-xl bg-subtle text-muted hover:text-ink flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="shutdownUnfinishedBox" class="p-3.5 rounded-2xl bg-subtle/60 flex items-center justify-between gap-3">
+        <span id="shutdownUnfinishedText" class="text-[12px] text-ink"></span>
+        <button id="shutdownMoveTomorrowBtn" type="button" class="h-8 px-3 rounded-xl bg-brand-600 text-white text-[11px] font-medium shrink-0">انتقال به فردا</button>
+      </div>
+      <form id="shutdownForm" class="space-y-3">
+        <div>
+          <label class="block text-[12px] font-medium text-muted mb-1">بهترین اتفاق یا نکته امروز چه بود؟</label>
+          <textarea id="shutdownReflectionInput" rows="2" placeholder="یک جمله کوتاه برای ثبت در گزارش ماهانه..." class="w-full bg-subtle/60 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface"></textarea>
+        </div>
+        <div class="space-y-2">
+          <label class="block text-[12px] font-medium text-muted">اولویت‌های اصلی فردا (اختیاری — تا ۳ مورد)</label>
+          <input id="shutdownP1" type="text" placeholder="اولویت ۱ فردا..." class="w-full h-10 bg-subtle/60 border border-line rounded-xl px-3 text-[13px] text-ink focus:outline-none focus:bg-surface" />
+          <input id="shutdownP2" type="text" placeholder="اولویت ۲ فردا..." class="w-full h-10 bg-subtle/60 border border-line rounded-xl px-3 text-[13px] text-ink focus:outline-none focus:bg-surface" />
+          <input id="shutdownP3" type="text" placeholder="اولویت ۳ فردا..." class="w-full h-10 bg-subtle/60 border border-line rounded-xl px-3 text-[13px] text-ink focus:outline-none focus:bg-surface" />
+        </div>
+        <button type="submit" class="w-full h-11 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-[13px] font-medium">ثبت مرور شبانه و بستن امروز</button>
+      </form>
+    </div>
+  </div>
+
   <!-- CONFIRM MODAL -->
   <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#121A17]/45 backdrop-blur-[2px] p-4">
     <div class="bg-surface w-full max-w-sm rounded-2xl border border-line p-5 space-y-4 modal-enter">
@@ -159,6 +216,6 @@
   <!-- TOAST -->
   <div id="toastEl" class="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-[#1B2421] text-white text-[13px] font-semibold shadow-lg"></div>
   <script>window.SAMAN_PWA_MODE = true;</script>
-  <script src="js/saman-app.js?v=12"></script>
+  <script src="js/saman-app.js?v=13"></script>
 </body>
 </html>

@@ -46,7 +46,24 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new SamanBridge(), "SamanAndroid");
 
         setContentView(webView);
-        webView.loadUrl(APP_URL);
+        String quick = getIntent() != null ? getIntent().getStringExtra("quick_action") : null;
+        if (quick != null && !quick.isEmpty()) {
+            webView.loadUrl(APP_URL + "#quick=" + quick);
+        } else {
+            webView.loadUrl(APP_URL);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (webView != null && intent != null) {
+            String quick = intent.getStringExtra("quick_action");
+            if (quick != null && !quick.isEmpty()) {
+                webView.loadUrl(APP_URL + "#quick=" + quick);
+            }
+        }
     }
 
     @Override

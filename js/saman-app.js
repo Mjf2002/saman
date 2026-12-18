@@ -10,6 +10,7 @@
   const WEEKDAYS_FA = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
   const WEEKDAYS_SHORT = ['ش', '۱ش', '۲ش', '۳ش', '۴ش', '۵ش', 'ج'];
   const SHOPPING_CATS = ['سوپرمارکت', 'میوه و تره‌بار', 'خانه و آشپزخانه', 'بهداشتی و داروخانه', 'سایر'];
+  const BILL_CATS = ['قبض و اینترنت', 'قسط و اجاره', 'اشتراک دیجیتال', 'بیمه و سایر'];
   const MIND_TAGS = ['تخلیه ذهن', 'مطالعه و کتاب', 'تأمل و یادداشت', 'سوالات و پژوهش', 'برنامه ذهنی'];
   const RESOURCE_CATS = ['کتاب', 'مقاله و پژوهش', 'فیلم و سریال', 'پادکست و دوره', 'خرید شخصی', 'ابزار و سایت', 'مکان و کافه', 'سایر'];
   const RESOURCE_STATUSES = [
@@ -254,6 +255,12 @@
         { id: 'rt-2', title: 'تخلیه ذهن و آماده کردن کارهای فردا', time: '22:30', period: 'شب', repeat: 'daily', reminder: true, note: '۵ دقیقه آرامش و ثبت یادداشت‌های پراکنده' }
       ],
       routineLogs: {},
+      focusLogs: {},
+      dailyReflections: {},
+      bills: [
+        { id: 'bl-1', title: 'شارژ اینترنت ماهانه', amount: '۲۵۰,۰۰۰', dayOfMonth: 1, category: 'قبض و اینترنت', reminder: true, paidMonths: {} },
+        { id: 'bl-2', title: 'اشتراک اپلیکیشن یا کتاب صوتی', amount: '۱۲۰,۰۰۰', dayOfMonth: 15, category: 'اشتراک دیجیتال', reminder: true, paidMonths: {} }
+      ],
       weeklyReviews: {}
     };
   }
@@ -307,6 +314,7 @@
     modalMode: 'task',
     showAllRoutines: false,
     prefillTime: false,
+    pendingNoteResourceId: '',
     editingId: null,
     confirmCallback: null
   };
@@ -442,6 +450,100 @@
     return keys;
   }
 
+  function getCurrentJalaliMonthKey() {
+    const j = getTodayMeta().j;
+    return `${j.jy}-${String(j.jm).padStart(2, '0')}`;
+  }
+
+  function isBillPaidForMonth(bill, ymKey) {
+    return Boolean(bill && bill.paidMonths && bill.paidMonths[ymKey]);
+  }
+
+  function getRoutineStreak(r) {
+    let streak = 0;
+    const todayMeta = getTodayMeta();
+    for (let offset = 0; offset >= -90; offset--) {
+      const dk = getOffsetDateKey(offset);
+      const j = dateKeyToJalali(dk);
+      const m = { dateKey: dk, j, faWeekdayIndex: getWeekdayFromDateKey(dk) };
+      if (!isRoutineForDate(r, m)) continue;
+      if (isRoutineDoneOn(r.id, dk)) {
+        streak++;
+      } else {
+        if (offset === 0) continue; // today not done yet doesn't break yesterday's streak
+        break;
+      }
+    }
+    return streak;
+  }
+
+  function getFocusMinutesOn(dateKey) {
+    return (state.focusLogs && state.focusLogs[dateKey] && Number(state.focusLogs[dateKey].totalMinutes)) || 0;
+  }
+
+  function exportMonthlyMarkdown() {
+    const meta = getTodayMeta();
+    const jy = meta.j.jy;
+    const jm = meta.j.jm;
+    const mName = JALALI_MONTHS[jm - 1];
+    const maxD = getJalaliMonthLength(jy, jm);
+    let totalFocus = 0;
+    let totalRoutineChecks = 0;
+    const reflections = [];
+    for (let d = 1; d <= maxD; d++) {
+      const dk = jalaliToDateKey(jy, jm, d);
+      totalFocus += getFocusMinutesOn(dk);
+      if (state.routineLogs && state.routineLogs[dk]) {
+        totalRoutineChecks += Object.values(state.routineLogs[dk]).filter(Boolean).length;
+      }
+      if (state.dailyReflections && state.dailyReflections[dk]) {
+        reflections.push(`- **${fmt(d)} ${mName}:** ${state.dailyReflections[dk]}`);
+      }
+    }
+    const doneTasks = state.personalTasks.filter((t) => t.done);
+    const doneRes = (state.resources || []).filter((r) => r.status === 'done');
+    const activeProj = state.projects.filter((p) => p.status === 'active');
+    const weekKey = getCurrentWeekKey();
+    const weekNote = (state.weeklyReviews && state.weeklyReviews[weekKey]) || '';
+
+    const md = [
+      '---',
+      `title: گزارش ماهانه سامان — ${mName} ${fmt(jy)}`,
+      `date: ${meta.dateKey}`,
+      'tags: [سامان, گزارش-ماهانه, رشد-فردی]',
+      '---',
+      '',
+      `# گزارش ماهانه ${mName} ${fmt(jy)}`,
+      '',
+      '## خلاصه عددی ماه',
+      `- **مجموع زمان تمرکز (کار عمیق):** ${fmt(totalFocus)} دقیقه`,
+      `- **تعداد تیک روتین‌ها:** ${fmt(totalRoutineChecks)} مورد`,
+      `- **کارهای تکمیل‌شده:** ${fmt(doneTasks.length)} از ${fmt(state.personalTasks.length)}`,
+      `- **منابع و کتاب‌های تمام‌شده:** ${fmt(doneRes.length)} مورد`,
+      `- **پروژه‌های فعال:** ${fmt(activeProj.length)} مورد`,
+      '',
+      '## کتاب‌ها و منابع تمام‌شده',
+      ...(doneRes.length ? doneRes.map((r) => `- [${r.category}] ${r.title}`) : ['- موردی ثبت نشده است.']),
+      '',
+      '## یادداشت‌های مرور شبانه این ماه',
+      ...(reflections.length ? reflections : ['- یادداشتی ثبت نشده است.']),
+      '',
+      '## آخرین جمع‌بندی هفتگی',
+      weekNote || 'جمع‌بندی هفتگی ثبت نشده است.'
+    ].join('\n');
+
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `saman-report-${jy}-${String(jm).padStart(2, '0')}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('گزارش ماهانه Markdown دانلود شد');
+  }
+
   function isRoutineDoneOn(routineId, dateKey) {
     return Boolean(state.routineLogs && state.routineLogs[dateKey] && state.routineLogs[dateKey][routineId]);
   }
@@ -516,6 +618,19 @@
             }
           }
         }
+      });
+      (state.bills || []).forEach((b) => {
+        if (!b.reminder) return;
+        getNextMonthlyDateKeys(b.dayOfMonth || 1, 2).forEach((dk, idx) => {
+          list.push({
+            id: 'bl-' + b.id + '-m' + idx,
+            kind: 'once',
+            dateKey: dk,
+            time: '10:00',
+            title: b.title || 'موعد پرداخت ماهانه',
+            body: b.amount ? `موعد پرداخت (${b.amount} تومان)` : 'یادآور موعد ماهانه در سامان'
+          });
+        });
       });
       window.SamanAndroid.syncReminders(JSON.stringify(list));
     } catch (e) {}
@@ -992,16 +1107,23 @@
       { id: 'day', label: 'امروز' },
       { id: 'classes', label: 'هفتگی و کلاس‌ها', count: state.classes.length },
       { id: 'month', label: 'تقویم' },
-      { id: 'review', label: 'مرور هفته' }
+      { id: 'review', label: 'مرور و گزارش' }
     ];
 
     const heroHeader = `
       <section class="hero-warm rounded-[28px] p-5 sm:p-6 text-white space-y-5">
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1.5 min-w-0">
-            <div class="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/85 bg-white/15 px-2.5 py-1 rounded-full">
-              <i data-lucide="${tod.icon}" class="w-3.5 h-3.5"></i>
-              <span>${meta.fullStr}</span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <div class="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/85 bg-white/15 px-2.5 py-1 rounded-full">
+                <i data-lucide="${tod.icon}" class="w-3.5 h-3.5"></i>
+                <span>${meta.fullStr}</span>
+              </div>
+              ${getFocusMinutesOn(meta.dateKey) > 0 ? `<div class="inline-flex items-center gap-1 text-[11px] font-medium text-white bg-white/20 px-2.5 py-1 rounded-full"><i data-lucide="timer" class="w-3 h-3"></i><span>${fmt(getFocusMinutesOn(meta.dateKey))} دقیقه تمرکز</span></div>` : ''}
+              <button type="button" id="openShutdownBtn" class="inline-flex items-center gap-1 text-[11px] font-medium text-white bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-full transition-colors">
+                <i data-lucide="moon" class="w-3 h-3"></i>
+                <span>مرور شبانه</span>
+              </button>
             </div>
             <h2 class="text-[22px] sm:text-[24px] font-semibold leading-snug pt-0.5">${tod.greeting}</h2>
             <p class="text-[12px] text-white/80">${tod.sub}</p>
@@ -1066,6 +1188,7 @@
                       <div class="text-[13px] font-medium text-ink truncate ${done ? 'line-through text-muted' : ''}">${esc(r.title)}</div>
                       <div class="flex items-center gap-2 flex-wrap mt-1 text-[11px] text-muted">
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-medium ${periodChipCls(r.period || 'صبح')}">${esc(r.period || 'صبح')}</span>
+                        ${(() => { const st = getRoutineStreak(r); return st > 0 ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700">${fmt(st)} روز پیوسته</span>` : ''; })()}
                         ${r.time ? `<span dir="ltr" class="inline-flex items-center gap-1 ${r.reminder ? 'text-brand-700 font-medium' : ''}">${r.reminder ? '<i data-lucide="bell" class="w-3 h-3"></i>' : ''}${esc(r.time)}</span>` : ''}
                         ${(r.repeat && r.repeat !== 'daily') ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-surface text-ink">${routineRepeatLabel(r)}</span>` : ''}${!isTodayRt ? '<span class="text-[10px] text-muted">(روز دیگر)</span>' : ''}
                       </div>
@@ -1169,6 +1292,7 @@
                 </button>
                 <div class="flex items-center gap-1 shrink-0">
                   ${priorityBadge(t.priority)}
+                  <button type="button" data-start-focus="${esc(t.title)}" title="شروع تایمر تمرکز" class="w-8 h-8 rounded-xl text-brand-700 hover:bg-brand-50 flex items-center justify-center transition-colors"><i data-lucide="timer" class="w-3.5 h-3.5"></i></button>
                   <button type="button" data-edit-item="task:${t.id}" title="ویرایش" class="w-8 h-8 rounded-xl text-muted hover:text-ink hover:bg-surface flex items-center justify-center transition-colors"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
                 </div>
               </div>
@@ -1335,11 +1459,52 @@
               <p class="text-[11px] text-muted mt-0.5">هفته شروع‌شده از ${formatJalaliKey(weekKey)} — چه چیزی خوب پیش رفت و تمرکز هفته بعد چیست؟</p>
             </div>
             <form id="weeklyReviewForm" class="space-y-2.5">
-              <textarea id="weeklyReviewInput" rows="5" placeholder="مثلاً: این هفته نظم کلاس‌ها عالی بود، هفته بعد روی تکمیل پیش‌نویس مقاله و برنامه آخر هفته خانواده تمرکز می‌کنم..." class="w-full bg-subtle/60 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface">${esc(savedNote)}</textarea>
-              <button type="submit" class="h-10 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-bold">ذخیره جمع‌بندی هفته</button>
+              <textarea id="weeklyReviewInput" rows="4" placeholder="مثلاً: این هفته نظم کلاس‌ها عالی بود، هفته بعد روی تکمیل پیش‌نویس مقاله و برنامه آخر هفته خانواده تمرکز می‌کنم..." class="w-full bg-subtle/60 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface">${esc(savedNote)}</textarea>
+              <button type="submit" class="h-9 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-medium">ذخیره جمع‌بندی هفته</button>
             </form>
           </section>
         </div>
+
+        <!-- 30-DAY ROUTINE & FOCUS HEATMAP -->
+        <section class="card-clean rounded-[24px] p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 class="text-[14px] font-semibold text-ink">نقشه تداوم ۳۰ روز اخیر</h2>
+              <p class="text-[11px] text-muted mt-0.5">شدت رنگ هر خانه نشان‌دهنده انجام روتین‌ها و دقایق تمرکز در آن روز است</p>
+            </div>
+            <span class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-brand-50 text-brand-700">تمرکز ۷ روز اخیر: ${fmt(Array.from({ length: 7 }, (_, i) => getFocusMinutesOn(getOffsetDateKey(-i))).reduce((a, b) => a + b, 0))} دقیقه</span>
+          </div>
+          <div class="grid grid-cols-10 sm:grid-cols-15 gap-1.5">
+            ${Array.from({ length: 30 }, (_, idx) => {
+              const dk = getOffsetDateKey(idx - 29);
+              const checks = (state.routineLogs && state.routineLogs[dk]) ? Object.values(state.routineLogs[dk]).filter(Boolean).length : 0;
+              const fmin = getFocusMinutesOn(dk);
+              const score = checks + (fmin >= 25 ? 2 : fmin > 0 ? 1 : 0);
+              const lvl = score === 0 ? 0 : score === 1 ? 1 : score === 2 ? 2 : score <= 4 ? 3 : 4;
+              return `<div title="${formatJalaliKey(dk)} — ${fmt(checks)} روتین، ${fmt(fmin)} دقیقه تمرکز" class="aspect-square rounded-lg hm-${lvl} transition-colors"></div>`;
+            }).join('')}
+          </div>
+        </section>
+
+        <!-- MONTHLY JALALI REPORT & EXPORT (OBSIDIAN MARKDOWN / PRINT PDF) -->
+        <section class="card-clean rounded-[24px] p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 class="text-[14px] font-semibold text-ink">گزارش ماهانه ${JALALI_MONTHS[getTodayMeta().j.jm - 1]} ${fmt(getTodayMeta().j.jy)}</h2>
+              <p class="text-[11px] text-muted mt-0.5">خروجی مرتب برای بایگانی شخصی، Obsidian یا ذخیره PDF</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="exportMonthlyMdBtn" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors">
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                <span>دانلود Markdown</span>
+              </button>
+              <button type="button" id="printReportBtn" class="h-9 px-3.5 rounded-xl bg-subtle text-ink hover:bg-subtle/80 text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors">
+                <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                <span>چاپ / PDF</span>
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
     `;
   }
@@ -1526,13 +1691,62 @@
 
   // --- Tab 4: Family Space ---
   function renderFamilyTab() {
+    const curYm = getCurrentJalaliMonthKey();
+    const bills = state.bills || [];
+    const unpaidBillsCount = bills.filter((b) => !isBillPaidForMonth(b, curYm)).length;
     const subs = [
       { id: 'shopping', label: 'لیست خرید', count: state.shopping.filter((s) => !s.done).length },
       { id: 'outings', label: 'برنامه‌های بیرون', count: state.outings.filter((o) => !o.done).length },
-      { id: 'familyTasks', label: 'کارهای جمعی', count: state.familyTasks.filter((t) => !t.done).length }
+      { id: 'familyTasks', label: 'کارهای جمعی', count: state.familyTasks.filter((t) => !t.done).length },
+      { id: 'bills', label: 'موعدها و مالی', count: unpaidBillsCount }
     ];
 
     const subBar = `<div>${renderSegBar('data-family-sub', subs, ui.familySub)}</div>`;
+
+    if (ui.familySub === 'bills') {
+      const mName = JALALI_MONTHS[getTodayMeta().j.jm - 1];
+      const sortedBills = bills.slice().sort((a, b) => (Number(a.dayOfMonth) || 1) - (Number(b.dayOfMonth) || 1));
+      const paidCnt = sortedBills.filter((b) => isBillPaidForMonth(b, curYm)).length;
+      return subBar + `
+        <div class="card-clean rounded-[24px] p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 class="text-[14px] font-semibold text-ink">موعدها، قبوض و اشتراک‌های ${mName}</h2>
+              <p class="text-[11px] text-muted mt-0.5">${fmt(paidCnt)} از ${fmt(sortedBills.length)} مورد این ماه پرداخت‌شده (هر ماه شمسی خودکار ریست می‌شود)</p>
+            </div>
+            <button type="button" data-open-modal="bill" class="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-medium">+ موعد جدید</button>
+          </div>
+          ${sortedBills.length ? `
+            <div class="space-y-2">
+              ${sortedBills.map((b) => {
+                const paid = isBillPaidForMonth(b, curYm);
+                return `
+                  <div class="p-3 rounded-2xl flex items-center justify-between gap-3 ${paid ? 'bg-brand-50/50' : 'bg-subtle/55'}">
+                    <button type="button" data-toggle-bill="${b.id}" class="flex items-center gap-3 min-w-0 flex-1 text-right">
+                      <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${paid ? 'bg-brand-600 border-brand-600 text-white' : 'border-brand-600/45 bg-surface'}">
+                        ${paid ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+                      </span>
+                      <div class="min-w-0">
+                        <div class="text-[13px] font-medium truncate ${paid ? 'line-through text-muted' : 'text-ink'}">${esc(b.title)}</div>
+                        <div class="flex items-center gap-2 flex-wrap text-[11px] text-muted mt-0.5">
+                          <span class="px-2 py-0.5 rounded-full bg-surface text-ink text-[10px]">${esc(b.category || 'قبض')}</span>
+                          <span>روز ${fmt(b.dayOfMonth || 1)} هر ماه</span>
+                          ${b.amount ? `<span class="font-semibold text-brand-700">${esc(b.amount)} تومان</span>` : ''}
+                        </div>
+                      </div>
+                    </button>
+                    <div class="flex items-center gap-0.5 shrink-0">
+                      <button type="button" data-edit-item="bill:${b.id}" title="ویرایش" class="w-8 h-8 rounded-xl text-muted hover:text-ink hover:bg-surface flex items-center justify-center"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                      <button type="button" data-delete-item="bills:${b.id}" title="حذف" class="w-8 h-8 rounded-xl text-muted hover:text-rose-600 hover:bg-surface flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : '<div class="py-8 text-center text-[12px] text-muted">هنوز موعد یا اشتراک ماهانه‌ای ثبت نشده است.</div>'}
+        </div>
+      `;
+    }
 
     if (ui.familySub === 'shopping') {
       const cats = ['همه', ...SHOPPING_CATS];
@@ -1835,14 +2049,34 @@
                   ${r.link ? (/^https?:\/\//i.test(r.link) ? `<a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer" class="text-brand-700 font-bold hover:underline">مشاهده لینک ↗</a>` : `<span>· ${esc(r.link)}</span>`) : ''}
                 </div>
                 ${r.note ? `<p class="text-[12px] text-muted leading-relaxed">${esc(r.note)}</p>` : ''}
+                ${Number(r.progressTotal) > 0 ? (() => {
+                  const cur = Math.min(Number(r.progressTotal), Math.max(0, Number(r.progressCurrent) || 0));
+                  const tot = Number(r.progressTotal);
+                  const rp = Math.round((cur / tot) * 100);
+                  return `
+                    <div class="pt-1 space-y-1">
+                      <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-muted">پیشرفت مطالعه: ${fmt(cur)} از ${fmt(tot)} (${fmt(rp)}٪)</span>
+                        ${cur < tot ? `<button type="button" data-res-inc="${r.id}" class="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100">+۱۰ واحد</button>` : '<span class="text-emerald-700 font-medium">تکمیل</span>'}
+                      </div>
+                      <div class="h-1.5 rounded-full bg-subtle overflow-hidden"><div class="h-full rounded-full bg-brand-600" style="width:${rp}%"></div></div>
+                    </div>
+                  `;
+                })() : ''}
+                ${(() => {
+                  const linkedCnt = state.mindNotes.filter((n) => n.resourceId === r.id).length;
+                  return linkedCnt > 0 ? `<div class="text-[11px] text-brand-700 font-medium">${fmt(linkedCnt)} یادداشت متصل در ذهن</div>` : '';
+                })()}
               </div>
               <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-line/70 flex-wrap">
                 <select data-res-status="${r.id}" aria-label="وضعیت منبع" class="h-8 rounded-xl bg-subtle border border-line px-2 text-[11px] font-bold text-ink">
                   ${RESOURCE_STATUSES.map((st) => `<option value="${st.id}"${r.status === st.id ? ' selected' : ''}>${st.label}</option>`).join('')}
                 </select>
-                <div class="flex items-center gap-1">
-                  <button type="button" data-res-to-note="${r.id}" class="h-8 px-2.5 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[11px] font-bold">ثبت یادداشت</button>
-                  <button type="button" data-edit-item="resource:${r.id}" class="h-8 px-2.5 rounded-xl bg-subtle text-ink text-[11px] font-bold">ویرایش</button>
+                <div class="flex items-center gap-1 flex-wrap">
+                  <button type="button" data-start-focus="${esc(r.title)}" title="شروع تایمر مطالعه" class="w-8 h-8 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 flex items-center justify-center"><i data-lucide="timer" class="w-3.5 h-3.5"></i></button>
+                  <button type="button" data-res-to-task="${r.id}" title="ساخت کار امروز" class="h-8 px-2 rounded-xl bg-subtle text-ink hover:bg-brand-50 hover:text-brand-700 text-[11px] font-medium">+ کار</button>
+                  <button type="button" data-res-to-note="${r.id}" class="h-8 px-2.5 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 text-[11px] font-medium">یادداشت</button>
+                  <button type="button" data-edit-item="resource:${r.id}" class="w-8 h-8 rounded-xl bg-subtle text-ink flex items-center justify-center" title="ویرایش"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
                   <button type="button" data-delete-item="resources:${r.id}" aria-label="حذف" class="w-8 h-8 rounded-xl text-muted hover:text-rose-600 flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                 </div>
               </div>
@@ -2071,6 +2305,7 @@
     { id: 'shopping', label: 'قلم خرید' },
     { id: 'outing', label: 'برنامه بیرون' },
     { id: 'familyTask', label: 'کار خانواده' },
+    { id: 'bill', label: 'موعد و مالی ماهانه' },
     { id: 'project', label: 'پروژه' },
     { id: 'idea', label: 'ایده' }
   ];
@@ -2260,6 +2495,10 @@
           <div><label class="${labelCls}">معرفی‌کننده یا منبع (اختیاری)</label><input name="recommender" value="${esc(item && item.recommender || '')}" placeholder="مثلاً استاد، دوست، کلاس..." class="${inputCls}" /></div>
           <div><label class="${labelCls}">لینک یا قیمت تقریبی (اختیاری)</label><input name="link" value="${esc(item && item.link || '')}" placeholder="https://... یا ۳۵۰ هزار تومان" class="${inputCls}" /></div>
         </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="${labelCls}">پیشرفت فعلی (صفحه/قسمت)</label><input name="progressCurrent" type="number" min="0" value="${esc(item && item.progressCurrent || '')}" placeholder="مثلاً ۴۵" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">کل صفحات یا قسمت‌ها</label><input name="progressTotal" type="number" min="0" value="${esc(item && item.progressTotal || '')}" placeholder="مثلاً ۲۸۰" class="${inputCls}" /></div>
+        </div>
         <div><label class="${labelCls}">یادداشت کوتاه</label><textarea name="note" rows="2" placeholder="چرا مهم است یا چه زمانی بخوانم/بخرم..." class="w-full bg-subtle/70 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface">${esc(item && item.note || '')}</textarea></div>
       `;
     } else if (ui.modalMode === 'mind') {
@@ -2327,6 +2566,24 @@
         </select></div>
         <div><label class="${labelCls}">توضیح کوتاه</label><textarea name="note" rows="2" placeholder="هدف و خروجی این پروژه..." class="w-full bg-subtle/70 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface">${esc(item && item.note || '')}</textarea></div>
         ${item ? '' : `<div><label class="${labelCls}">زیرکارهای اولیه (هر خط یک مورد)</label><textarea name="tasksText" rows="3" placeholder="کار اول&#10;کار دوم" class="w-full bg-subtle/70 border border-line rounded-2xl p-3 text-[13px] text-ink focus:outline-none focus:bg-surface"></textarea></div>`}
+      `;
+    } else if (ui.modalMode === 'bill') {
+      const curDay = (item && item.dayOfMonth) ? Number(item.dayOfMonth) : 1;
+      fields = `
+        <div><label class="${labelCls}">عنوان قبض، قسط یا اشتراک</label><input name="title" required value="${esc(item && item.title || '')}" placeholder="مثلاً اینترنت ماهانه، اجاره، اشتراک..." class="${inputCls}" /></div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="${labelCls}">مبلغ تقریبی (تومان)</label><input name="amount" value="${esc(item && item.amount || '')}" placeholder="مثلاً ۲۵۰,۰۰۰" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">دسته‌بندی</label><select name="category" class="${inputCls}">
+            ${BILL_CATS.map((c) => `<option value="${c}"${item && item.category === c ? ' selected' : ''}>${c}</option>`).join('')}
+          </select></div>
+        </div>
+        <div><label class="${labelCls}">روز سررسید در هر ماه شمسی</label><select name="dayOfMonth" class="${inputCls}">
+          ${Array.from({ length: 31 }, (_, i) => i + 1).map((d) => `<option value="${d}"${curDay === d ? ' selected' : ''}>روز ${fmt(d)} هر ماه</option>`).join('')}
+        </select></div>
+        <label class="flex items-center gap-2 text-[12px] font-semibold text-ink cursor-pointer">
+          <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${!item || item.reminder ? ' checked' : ''} />
+          <span>یادآوری در روز سررسید</span>
+        </label>
       `;
     } else if (ui.modalMode === 'idea') {
       fields = `
@@ -2427,6 +2684,7 @@
     if (resToNote) {
       const r = (state.resources || []).find((x) => x.id === resToNote.getAttribute('data-res-to-note'));
       if (r) {
+        ui.pendingNoteResourceId = r.id;
         openModal('mind', null);
         const f = document.getElementById('itemModalForm');
         if (f) {
@@ -2525,7 +2783,7 @@
     const editBtn = e.target.closest('[data-edit-item]');
     if (editBtn) {
       const [kind, id] = editBtn.getAttribute('data-edit-item').split(':');
-      const map = { task: state.personalTasks, routine: state.routines || [], class: state.classes, mind: state.mindNotes, idea: state.ideas, resource: state.resources || [], goal: state.goals, project: state.projects, shopping: state.shopping, outing: state.outings, familyTask: state.familyTasks };
+      const map = { task: state.personalTasks, routine: state.routines || [], class: state.classes, mind: state.mindNotes, idea: state.ideas, resource: state.resources || [], goal: state.goals, project: state.projects, shopping: state.shopping, outing: state.outings, familyTask: state.familyTasks, bill: state.bills || [] };
       const found = (map[kind] || []).find((x) => x.id === id);
       if (found) openModal(kind, found);
       return;
@@ -2725,7 +2983,7 @@
             updatedAt: Date.now(),
             familyUpdatedAt: Date.now(),
             classes: [], personalTasks: [], mindNotes: [], goals: [],
-            shopping: [], outings: [], familyTasks: [], projects: [], ideas: [], resources: [], routines: [], routineLogs: {}, weeklyReviews: {}
+            shopping: [], outings: [], familyTasks: [], projects: [], ideas: [], resources: [], routines: [], routineLogs: {}, focusLogs: {}, dailyReflections: {}, bills: [], weeklyReviews: {}
           };
           persist(true);
           render();
@@ -2915,6 +3173,8 @@
           status: get('status') || 'queue',
           recommender: get('recommender'),
           link: get('link'),
+          progressCurrent: Number(get('progressCurrent')) || 0,
+          progressTotal: Number(get('progressTotal')) || 0,
           note: get('note')
         };
         if (ui.editingId) state.resources = state.resources.map((r) => (r.id === ui.editingId ? obj : r));
@@ -2923,7 +3183,7 @@
         if (ui.editingId) {
           state.mindNotes = state.mindNotes.map((n) => (n.id === ui.editingId ? Object.assign({}, n, { title: get('title'), tag: get('tag'), content: get('content') }) : n));
         } else {
-          state.mindNotes.unshift({ id: uid('mn'), title: get('title'), tag: get('tag'), content: get('content'), pinned: false, createdAt: Date.now() });
+          state.mindNotes.unshift({ id: uid('mn'), title: get('title'), tag: get('tag'), content: get('content'), resourceId: ui.pendingNoteResourceId || '', pinned: false, createdAt: Date.now() }); ui.pendingNoteResourceId = '';
         }
       } else if (ui.modalMode === 'goal') {
         if (ui.editingId) {
@@ -2968,6 +3228,17 @@
           const lines = get('tasksText').split('\n').map((s) => s.trim()).filter(Boolean);
           state.projects.unshift(Object.assign({ id: uid('pr'), tasks: lines.map((text) => ({ id: uid('prt'), text, done: false })) }, patch));
         }
+      } else if (ui.modalMode === 'bill') {
+        if (!state.bills) state.bills = [];
+        const patch = {
+          title: get('title'),
+          amount: get('amount'),
+          category: get('category') || 'قبض و اینترنت',
+          dayOfMonth: Number(get('dayOfMonth')) || 1,
+          reminder: fd.get('reminder') === 'on'
+        };
+        if (ui.editingId) state.bills = state.bills.map((b) => (b.id === ui.editingId ? Object.assign({}, b, patch) : b));
+        else state.bills.unshift(Object.assign({ id: uid('bl'), paidMonths: {} }, patch));
       } else if (ui.modalMode === 'idea') {
         if (ui.editingId) {
           state.ideas = state.ideas.map((i) => (i.id === ui.editingId ? Object.assign({}, i, { title: get('title'), domain: get('domain'), stage: get('stage'), content: get('content') }) : i));
@@ -3020,6 +3291,227 @@
       if (mWrap) mWrap.classList.toggle('hidden', val !== 'monthly');
     }
   });
+
+  // --- Focus Timer Engine ---
+  let focusState = { title: '', totalSec: 25 * 60, remainSec: 25 * 60, running: false, timerId: null };
+  function updateFocusUI() {
+    const disp = document.getElementById('focusTimerDisplay');
+    const ring = document.getElementById('focusRingProgress');
+    const btn = document.getElementById('focusToggleBtn');
+    if (disp) {
+      const m = Math.floor(focusState.remainSec / 60);
+      const s = focusState.remainSec % 60;
+      disp.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    if (ring) {
+      const C = 439.8;
+      const ratio = focusState.totalSec > 0 ? (focusState.totalSec - focusState.remainSec) / focusState.totalSec : 0;
+      ring.setAttribute('stroke-dashoffset', (C * (1 - ratio)).toFixed(1));
+    }
+    if (btn) btn.textContent = focusState.running ? 'توقف موقت' : 'شروع تمرکز';
+  }
+  function logFocusSession(mins) {
+    if (mins < 1) return;
+    const dk = getTodayMeta().dateKey;
+    if (!state.focusLogs) state.focusLogs = {};
+    if (!state.focusLogs[dk]) state.focusLogs[dk] = { totalMinutes: 0, sessions: [] };
+    state.focusLogs[dk].totalMinutes += mins;
+    state.focusLogs[dk].sessions.push({ title: focusState.title || 'جلسه تمرکز', minutes: mins, at: Date.now() });
+    persist(false);
+    render();
+  }
+  function openFocusModal(title) {
+    if (focusState.timerId) { clearInterval(focusState.timerId); focusState.timerId = null; }
+    focusState = { title: title || 'جلسه تمرکز عمیق', totalSec: 25 * 60, remainSec: 25 * 60, running: false, timerId: null };
+    const tEl = document.getElementById('focusTaskTitle');
+    if (tEl) tEl.textContent = focusState.title;
+    updateFocusUI();
+    const m = document.getElementById('focusModal');
+    if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+  }
+  function closeFocusModal() {
+    if (focusState.timerId) { clearInterval(focusState.timerId); focusState.timerId = null; }
+    focusState.running = false;
+    const m = document.getElementById('focusModal');
+    if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+  }
+
+  // --- Evening Shutdown Modal ---
+  function openShutdownModal() {
+    const meta = getTodayMeta();
+    const openToday = state.personalTasks.filter((t) => !t.done && t.dueDateKey === meta.dateKey);
+    const box = document.getElementById('shutdownUnfinishedBox');
+    const txt = document.getElementById('shutdownUnfinishedText');
+    if (box && txt) {
+      if (openToday.length) {
+        box.classList.remove('hidden');
+        txt.textContent = `${fmt(openToday.length)} کار امروز هنوز باز است.`;
+      } else {
+        box.classList.add('hidden');
+      }
+    }
+    const refl = document.getElementById('shutdownReflectionInput');
+    if (refl) refl.value = (state.dailyReflections && state.dailyReflections[meta.dateKey]) || '';
+    ['shutdownP1', 'shutdownP2', 'shutdownP3'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
+    const m = document.getElementById('shutdownModal');
+    if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+  }
+  function closeShutdownModal() {
+    const m = document.getElementById('shutdownModal');
+    if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+  }
+
+  document.addEventListener('click', (e) => {
+    const focusBtn = e.target.closest('[data-start-focus]');
+    if (focusBtn) { openFocusModal(focusBtn.getAttribute('data-start-focus')); return; }
+    if (e.target.closest('#closeFocusModalBtn') || e.target.id === 'focusModal') { closeFocusModal(); return; }
+    const presetBtn = e.target.closest('[data-focus-preset]');
+    if (presetBtn) {
+      const mins = Number(presetBtn.getAttribute('data-focus-preset')) || 25;
+      if (focusState.timerId) { clearInterval(focusState.timerId); focusState.timerId = null; }
+      focusState.running = false;
+      focusState.totalSec = mins * 60;
+      focusState.remainSec = mins * 60;
+      document.querySelectorAll('[data-focus-preset]').forEach((b) => {
+        b.className = b === presetBtn
+          ? 'h-8 px-3 rounded-xl bg-brand-600 text-[12px] font-medium text-white'
+          : 'h-8 px-3 rounded-xl bg-subtle text-[12px] font-medium text-ink hover:bg-brand-50 hover:text-brand-700';
+      });
+      updateFocusUI();
+      return;
+    }
+    if (e.target.closest('#focusToggleBtn')) {
+      if (focusState.running) {
+        clearInterval(focusState.timerId);
+        focusState.timerId = null;
+        focusState.running = false;
+      } else {
+        focusState.running = true;
+        focusState.timerId = setInterval(() => {
+          focusState.remainSec--;
+          updateFocusUI();
+          if (focusState.remainSec <= 0) {
+            clearInterval(focusState.timerId);
+            focusState.timerId = null;
+            focusState.running = false;
+            const mins = Math.max(1, Math.round(focusState.totalSec / 60));
+            logFocusSession(mins);
+            fireReminderNotification('پایان جلسه تمرکز', `${fmt(mins)} دقیقه تمرکز روی «${focusState.title}» ثبت شد.`);
+            closeFocusModal();
+          }
+        }, 1000);
+      }
+      updateFocusUI();
+      return;
+    }
+    if (e.target.closest('#focusFinishBtn')) {
+      const elapsed = Math.max(1, Math.round((focusState.totalSec - focusState.remainSec) / 60));
+      logFocusSession(elapsed);
+      closeFocusModal();
+      showToast(`${fmt(elapsed)} دقیقه تمرکز ثبت شد`);
+      return;
+    }
+
+    if (e.target.closest('#openShutdownBtn')) { openShutdownModal(); return; }
+    if (e.target.closest('#closeShutdownModalBtn') || e.target.id === 'shutdownModal') { closeShutdownModal(); return; }
+    if (e.target.closest('#shutdownMoveTomorrowBtn')) {
+      const todayKey = getTodayMeta().dateKey;
+      const tmrKey = getOffsetDateKey(1);
+      let moved = 0;
+      state.personalTasks.forEach((t) => { if (!t.done && t.dueDateKey === todayKey) { t.dueDateKey = tmrKey; moved++; } });
+      persist(false);
+      render();
+      const box = document.getElementById('shutdownUnfinishedBox');
+      if (box) box.classList.add('hidden');
+      showToast(`${fmt(moved)} کار به فردا منتقل شد`);
+      return;
+    }
+
+    const resIncBtn = e.target.closest('[data-res-inc]');
+    if (resIncBtn) {
+      const r = (state.resources || []).find((x) => x.id === resIncBtn.getAttribute('data-res-inc'));
+      if (r && Number(r.progressTotal) > 0) {
+        r.progressCurrent = Math.min(Number(r.progressTotal), (Number(r.progressCurrent) || 0) + 10);
+        if (r.progressCurrent >= Number(r.progressTotal)) r.status = 'done';
+        else if (r.status === 'queue') r.status = 'active';
+        persist(false);
+        render();
+      }
+      return;
+    }
+
+    const resTaskBtn = e.target.closest('[data-res-to-task]');
+    if (resTaskBtn) {
+      const r = (state.resources || []).find((x) => x.id === resTaskBtn.getAttribute('data-res-to-task'));
+      if (r) {
+        state.personalTasks.unshift({
+          id: uid('pt'),
+          title: `مطالعه / بررسی: ${r.title}`,
+          priority: 'medium',
+          dueDateKey: getTodayMeta().dateKey,
+          time: '',
+          reminder: false,
+          sourceLabel: r.category,
+          done: false,
+          createdAt: Date.now()
+        });
+        persist(false);
+        render();
+        showToast('به‌عنوان کار امروز اضافه شد');
+      }
+      return;
+    }
+
+    const billBtn = e.target.closest('[data-toggle-bill]');
+    if (billBtn) {
+      const b = (state.bills || []).find((x) => x.id === billBtn.getAttribute('data-toggle-bill'));
+      if (b) {
+        const ym = getCurrentJalaliMonthKey();
+        if (!b.paidMonths) b.paidMonths = {};
+        b.paidMonths[ym] = !b.paidMonths[ym];
+        persist(true);
+        render();
+      }
+      return;
+    }
+
+    if (e.target.closest('#exportMonthlyMdBtn')) { exportMonthlyMarkdown(); return; }
+    if (e.target.closest('#printReportBtn')) { window.print(); return; }
+  });
+
+  document.addEventListener('submit', (e) => {
+    if (e.target && e.target.id === 'shutdownForm') {
+      e.preventDefault();
+      const meta = getTodayMeta();
+      const refl = (document.getElementById('shutdownReflectionInput')?.value || '').trim();
+      if (refl) {
+        if (!state.dailyReflections) state.dailyReflections = {};
+        state.dailyReflections[meta.dateKey] = refl;
+      }
+      const tmrKey = getOffsetDateKey(1);
+      ['shutdownP1', 'shutdownP2', 'shutdownP3'].forEach((id) => {
+        const val = (document.getElementById(id)?.value || '').trim();
+        if (val) {
+          state.personalTasks.unshift({ id: uid('pt'), title: val, priority: 'high', dueDateKey: tmrKey, time: '', reminder: false, done: false, createdAt: Date.now() });
+        }
+      });
+      persist(false);
+      render();
+      closeShutdownModal();
+      showToast('مرور شبانه ذخیره شد. شب آرامی داشته باشید');
+    }
+  });
+
+  // --- Android Quick-Capture Launcher Shortcut Handler (#quick=task|idea|shopping|resource) ---
+  function handleQuickHash() {
+    const m = (window.location.hash || '').match(/quick=(task|idea|shopping|resource|routine)/);
+    if (m && m[1]) {
+      window.location.hash = '';
+      setTimeout(() => openModal(m[1], null), 180);
+    }
+  }
+  window.addEventListener('hashchange', handleQuickHash);
+  handleQuickHash();
 
   setInterval(checkDueReminders, 30000);
   if (syncConfig.token && syncConfig.gistId) {
