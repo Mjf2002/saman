@@ -320,6 +320,7 @@
     prefillTime: false,
     pendingNoteResourceId: '',
     pendingSharePrefill: null,
+    modalExtraReminders: [],
     editingId: null,
     confirmCallback: null
   };
@@ -637,6 +638,61 @@
           });
         });
       });
+      const pushExtraList = (prefix, title, body, arr) => {
+        (arr || []).forEach((rem, idx) => {
+          if (!rem || !rem.time) return;
+          if (rem.kind === 'weekly') {
+            list.push({
+              id: `${prefix}-ex-${idx}`,
+              kind: 'weekly',
+              weekday: Number(rem.weekday) || 0,
+              time: rem.time,
+              title: title || 'یادآور سامان',
+              body
+            });
+          } else if (rem.dateKey) {
+            list.push({
+              id: `${prefix}-ex-${idx}`,
+              kind: 'once',
+              dateKey: rem.dateKey,
+              time: rem.time,
+              title: title || 'یادآور سامان',
+              body
+            });
+          }
+        });
+      };
+      (state.personalTasks || []).forEach((t) => {
+        if (!t.done && Array.isArray(t.extraReminders) && t.extraReminders.length) {
+          pushExtraList('pt-' + t.id, t.title, `یادآور برنامه (${formatJalaliKey(t.dueDateKey)})`, t.extraReminders);
+        }
+      });
+      (state.classes || []).forEach((c) => {
+        if (Array.isArray(c.extraReminders) && c.extraReminders.length) {
+          pushExtraList('cls-' + c.id, c.title, `یادآور کلاس ${WEEKDAYS_FA[Number(c.weekday) || 0]} ساعت ${c.startTime || ''}`, c.extraReminders);
+        }
+      });
+      (state.routines || []).forEach((r) => {
+        if (Array.isArray(r.extraReminders) && r.extraReminders.length) {
+          pushExtraList('rt-' + r.id, r.title, r.note || 'یادآور اضافی روتین در سامان', r.extraReminders);
+        }
+      });
+      (state.outings || []).forEach((o) => {
+        if (o.done) return;
+        if (o.reminder && o.dateKey && o.time) {
+          list.push({
+            id: 'out-' + o.id,
+            kind: 'once',
+            dateKey: o.dateKey,
+            time: o.time,
+            title: o.title || 'برنامه بیرون',
+            body: o.location ? `مکان: ${o.location}` : 'زمان برنامه بیرون فرا رسید'
+          });
+        }
+        if (Array.isArray(o.extraReminders) && o.extraReminders.length) {
+          pushExtraList('out-' + o.id, o.title, `یادآور برنامه بیرون (${formatJalaliKey(o.dateKey)})`, o.extraReminders);
+        }
+      });
       window.SamanAndroid.syncReminders(JSON.stringify(list));
     } catch (e) {}
   }
@@ -708,6 +764,41 @@
           fireReminderNotification(r.title, r.note || `زمان انجام روتین ${r.period || 'روزانه'}`);
         }
       }
+    });
+
+    const checkExtraArr = (prefix, title, body, arr) => {
+      (arr || []).forEach((rem, idx) => {
+        if (!rem || rem.time !== hhmm) return;
+        const match = rem.kind === 'weekly'
+          ? (Number(rem.weekday) === meta.faWeekdayIndex)
+          : (rem.dateKey === meta.dateKey);
+        if (!match) return;
+        const key = `${meta.dateKey}__${prefix}__ex${idx}__${hhmm}`;
+        if (!fired[key]) {
+          fired[key] = true;
+          fireReminderNotification(title, body);
+        }
+      });
+    };
+    (state.personalTasks || []).forEach((t) => {
+      if (!t.done && t.extraReminders) checkExtraArr('pt_' + t.id, t.title, `یادآور برنامه (${formatJalaliKey(t.dueDateKey)})`, t.extraReminders);
+    });
+    (state.classes || []).forEach((c) => {
+      if (c.extraReminders) checkExtraArr('cls_' + c.id, c.title, `یادآور کلاس ${WEEKDAYS_FA[Number(c.weekday) || 0]}`, c.extraReminders);
+    });
+    (state.routines || []).forEach((r) => {
+      if (r.extraReminders) checkExtraArr('rt_' + r.id, r.title, r.note || 'یادآور روتین', r.extraReminders);
+    });
+    (state.outings || []).forEach((o) => {
+      if (o.done) return;
+      if (o.reminder && o.dateKey === meta.dateKey && o.time === hhmm) {
+        const key = `${meta.dateKey}__out__${o.id}__${hhmm}`;
+        if (!fired[key]) {
+          fired[key] = true;
+          fireReminderNotification(o.title, o.location ? `مکان: ${o.location}` : 'زمان برنامه بیرون فرا رسید');
+        }
+      }
+      if (o.extraReminders) checkExtraArr('out_' + o.id, o.title, `یادآور برنامه بیرون (${formatJalaliKey(o.dateKey)})`, o.extraReminders);
     });
 
     try { localStorage.setItem(REMINDER_LOG_KEY, JSON.stringify(fired)); } catch (e) {}
@@ -2468,7 +2559,11 @@
         }">${t.label}</button>
       `).join('');
     }
-    renderModalForm(editObj || prefillObj || null);
+    const srcRemObj = editObj || prefillObj || null;
+    ui.modalExtraReminders = Array.isArray(srcRemObj && srcRemObj.extraReminders)
+      ? srcRemObj.extraReminders.map((x) => Object.assign({}, x))
+      : [];
+    renderModalForm(srcRemObj);
     if (modalCloseTimer) { clearTimeout(modalCloseTimer); modalCloseTimer = null; }
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -2489,6 +2584,7 @@
       modal.classList.remove('flex');
       ui.editingId = null;
       ui.pendingSharePrefill = null;
+      ui.modalExtraReminders = [];
       modalCloseTimer = null;
     }, 230);
   }
@@ -2505,6 +2601,99 @@
           ${JALALI_MONTHS.map((m, idx) => `<option value="${idx + 1}"${idx + 1 === j.jm ? ' selected' : ''}>${m}</option>`).join('')}
         </select>
         <input name="${prefix}Year" dir="ltr" type="number" min="1390" max="1430" value="${j.jy}" class="h-10 bg-subtle/70 border border-line rounded-xl px-2 text-[12px] font-bold text-ink" />
+      </div>
+    `;
+  }
+
+  function shiftDateKeyByDays(dateKey, deltaDays) {
+    try {
+      const [y, m, d] = String(dateKey || getTodayMeta().dateKey).split('-').map(Number);
+      const dt = new Date(y, m - 1, d + deltaDays);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    } catch (e) {
+      return getTodayMeta().dateKey;
+    }
+  }
+
+  function shiftTimeMinutes(timeStr, deltaMin) {
+    const parts = String(timeStr || '09:00').split(':').map(Number);
+    let total = ((parts[0] || 9) * 60) + (parts[1] || 0) + deltaMin;
+    let dayShift = 0;
+    while (total < 0) { total += 1440; dayShift -= 1; }
+    while (total >= 1440) { total -= 1440; dayShift += 1; }
+    const hh = String(Math.floor(total / 60)).padStart(2, '0');
+    const mm = String(total % 60).padStart(2, '0');
+    return { time: `${hh}:${mm}`, dayShift };
+  }
+
+  function formatExtraReminderLabel(rem) {
+    if (!rem) return '';
+    if (rem.kind === 'weekly') {
+      return `هر ${WEEKDAYS_FA[Number(rem.weekday) || 0]} · ساعت ${fmt(rem.time || '09:00')}`;
+    }
+    return `${formatJalaliKey(rem.dateKey || getTodayMeta().dateKey)} · ساعت ${fmt(rem.time || '09:00')}`;
+  }
+
+  function renderExtraRemindersListHtml() {
+    const list = ui.modalExtraReminders || [];
+    if (!list.length) {
+      return '<div class="text-[11px] text-muted">یادآور اضافه‌ای ثبت نشده است.</div>';
+    }
+    return list.map((rem, idx) => `
+      <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-surface border border-line text-[12px]">
+        <span class="flex items-center gap-1.5 text-ink min-w-0 truncate">
+          <i data-lucide="bell" class="w-3.5 h-3.5 text-brand-700 shrink-0"></i>
+          <span class="truncate">${formatExtraReminderLabel(rem)}</span>
+        </span>
+        <button type="button" data-del-extra-rem="${idx}" aria-label="حذف یادآور" class="w-6 h-6 rounded-lg text-muted hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0">×</button>
+      </div>
+    `).join('');
+  }
+
+  function renderExtraRemindersBox(mode, defaultDateKey) {
+    const isWeeklyMode = (mode === 'class' || mode === 'routine');
+    const defKey = defaultDateKey || getTodayMeta().dateKey;
+    return `
+      <div class="rounded-2xl bg-subtle/55 border border-line/80 p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[12px] font-semibold text-ink">یادآورهای چندگانه و تاریخ دلخواه</span>
+          <span class="text-[10px] text-muted">حتی برای روزهای دیگر</span>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-add-rem-preset="m30" class="px-2.5 py-1 rounded-full bg-surface border border-line hover:border-brand-600 hover:text-brand-700 text-[11px] font-medium text-ink">+ ۳۰ دقیقه قبل</button>
+          <button type="button" data-add-rem-preset="m60" class="px-2.5 py-1 rounded-full bg-surface border border-line hover:border-brand-600 hover:text-brand-700 text-[11px] font-medium text-ink">+ ۱ ساعت قبل</button>
+          <button type="button" data-add-rem-preset="prevEve" class="px-2.5 py-1 rounded-full bg-surface border border-line hover:border-brand-600 hover:text-brand-700 text-[11px] font-medium text-ink">+ شب قبل (۲۰:۰۰)</button>
+          ${!isWeeklyMode ? '<button type="button" data-add-rem-preset="prevDay" class="px-2.5 py-1 rounded-full bg-surface border border-line hover:border-brand-600 hover:text-brand-700 text-[11px] font-medium text-ink">+ ۱ روز قبل</button>' : ''}
+        </div>
+
+        <div id="extraRemindersList" class="space-y-1.5">
+          ${renderExtraRemindersListHtml()}
+        </div>
+
+        <div class="pt-2 border-t border-line/70 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-medium text-muted">افزودن یادآور با تاریخ یا روز دلخواه:</span>
+            ${isWeeklyMode ? `
+              <select id="extraRemKindSel" class="h-7 rounded-lg bg-surface border border-line px-2 text-[11px] text-ink">
+                <option value="date">تاریخ شمسی مشخص</option>
+                <option value="weekly">تکرار هفتگی (روز دیگر)</option>
+              </select>
+            ` : ''}
+          </div>
+          <div id="extraRemDateWrap">${jalaliDatePickerHtml('exRem', defKey)}</div>
+          ${isWeeklyMode ? `
+            <div id="extraRemWeekWrap" class="hidden">
+              <select id="extraRemWeekday" class="w-full h-10 bg-surface border border-line rounded-xl px-3 text-[12px] text-ink">
+                ${WEEKDAYS_FA.map((d, i) => `<option value="${i}">هر ${d}</option>`).join('')}
+              </select>
+            </div>
+          ` : ''}
+          <div class="flex items-center gap-2">
+            <input id="extraRemTime" dir="ltr" type="time" value="09:00" class="flex-1 h-10 bg-surface border border-line rounded-xl px-3 text-[12px] text-ink focus:outline-none" />
+            <button type="button" id="addCustomExtraRemBtn" class="h-10 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[12px] font-medium shrink-0">+ افزودن یادآور</button>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -2532,6 +2721,7 @@
           <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${(item ? item.reminder : ui.prefillTime) ? ' checked' : ''} />
           <span>ارسال یادآور در ساعت انتخاب‌شده</span>
         </label>
+        ${renderExtraRemindersBox('task', defDate)}
       `;
     } else if (ui.modalMode === 'routine') {
       const curRep = (item && item.repeat) || 'daily';
@@ -2567,6 +2757,7 @@
           <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${!item || item.reminder ? ' checked' : ''} />
           <span>ارسال یادآور خودکار در ساعت انتخاب‌شده</span>
         </label>
+        ${renderExtraRemindersBox('routine', getTodayMeta().dateKey)}
       `;
     } else if (ui.modalMode === 'class') {
       const defDay = item ? Number(item.weekday) : ui.selectedClassDay;
@@ -2585,6 +2776,7 @@
           <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${!item || item.reminder ? ' checked' : ''} />
           <span>فعال‌سازی یادآور شروع کلاس</span>
         </label>
+        ${renderExtraRemindersBox('class', getTodayMeta().dateKey)}
       `;
     } else if (ui.modalMode === 'resource') {
       fields = `
@@ -2676,6 +2868,11 @@
           <div><label class="${labelCls}">همراهان</label><input name="companions" value="${esc(item && item.companions || '')}" placeholder="مثلاً با همسرم / خانواده" class="${inputCls}" /></div>
         </div>
         <div><label class="${labelCls}">مکان</label><input name="location" value="${esc(item && item.location || '')}" placeholder="مثلاً پارک یا رستوران..." class="${inputCls}" /></div>
+        <label class="flex items-center gap-2 text-[12px] font-semibold text-ink cursor-pointer">
+          <input name="reminder" type="checkbox" class="w-4 h-4 accent-brand-600"${!item || item.reminder ? ' checked' : ''} />
+          <span>ارسال یادآور در ساعت برنامه</span>
+        </label>
+        ${renderExtraRemindersBox('outing', (item && item.dateKey) || getOffsetDateKey(1))}
       `;
     } else if (ui.modalMode === 'familyTask') {
       fields = `
@@ -2926,6 +3123,88 @@
       const map = { task: state.personalTasks, routine: state.routines || [], class: state.classes, mind: state.mindNotes, idea: state.ideas, resource: state.resources || [], goal: state.goals, project: state.projects, shopping: state.shopping, outing: state.outings, familyTask: state.familyTasks, bill: state.bills || [] };
       const found = (map[kind] || []).find((x) => x.id === id);
       if (found) openModal(kind, found);
+      return;
+    }
+
+    const presetRem = e.target.closest('[data-add-rem-preset]');
+    if (presetRem) {
+      const form = document.getElementById('itemModalForm');
+      const preset = presetRem.getAttribute('data-add-rem-preset');
+      const getVal = (name, fallback) => {
+        const el = form && form.querySelector(`[name="${name}"]`);
+        return el && el.value ? el.value : fallback;
+      };
+      const isWeekly = (ui.modalMode === 'class' || ui.modalMode === 'routine');
+      const baseTime = ui.modalMode === 'class' ? getVal('startTime', '10:00') : getVal('time', '09:00');
+      let baseDateKey = getTodayMeta().dateKey;
+      if (ui.modalMode === 'task' || ui.modalMode === 'outing') {
+        const pfx = ui.modalMode === 'outing' ? 'out' : 'due';
+        const jy = Number(getVal(pfx + 'Year', getTodayMeta().j.jy));
+        const jm = Number(getVal(pfx + 'Month', getTodayMeta().j.jm));
+        const jd = Math.min(getJalaliMonthLength(jy, jm), Math.max(1, Number(getVal(pfx + 'Day', getTodayMeta().j.jd))));
+        baseDateKey = jalaliToDateKey(jy, jm, jd);
+      }
+      const baseWd = Number(getVal('weekday', getTodayMeta().faWeekdayIndex));
+      let newRem = null;
+      if (preset === 'm30' || preset === 'm60') {
+        const delta = preset === 'm30' ? -30 : -60;
+        const shifted = shiftTimeMinutes(baseTime, delta);
+        if (isWeekly) {
+          newRem = { id: uid('xr'), kind: 'weekly', weekday: (baseWd + shifted.dayShift + 7) % 7, time: shifted.time };
+        } else {
+          newRem = { id: uid('xr'), kind: 'date', dateKey: shiftDateKeyByDays(baseDateKey, shifted.dayShift), time: shifted.time };
+        }
+      } else if (preset === 'prevEve') {
+        if (isWeekly) {
+          newRem = { id: uid('xr'), kind: 'weekly', weekday: (baseWd + 6) % 7, time: '20:00' };
+        } else {
+          newRem = { id: uid('xr'), kind: 'date', dateKey: shiftDateKeyByDays(baseDateKey, -1), time: '20:00' };
+        }
+      } else if (preset === 'prevDay') {
+        newRem = { id: uid('xr'), kind: 'date', dateKey: shiftDateKeyByDays(baseDateKey, -1), time: baseTime || '09:00' };
+      }
+      if (newRem) {
+        if (!ui.modalExtraReminders) ui.modalExtraReminders = [];
+        const dup = ui.modalExtraReminders.some((x) => x.kind === newRem.kind && x.time === newRem.time && (x.kind === 'weekly' ? x.weekday === newRem.weekday : x.dateKey === newRem.dateKey));
+        if (!dup) ui.modalExtraReminders.push(newRem);
+        const box = document.getElementById('extraRemindersList');
+        if (box) { box.innerHTML = renderExtraRemindersListHtml(); if (window.lucide) lucide.createIcons(); }
+      }
+      return;
+    }
+
+    if (e.target.closest('#addCustomExtraRemBtn')) {
+      const form = document.getElementById('itemModalForm');
+      const kindSel = document.getElementById('extraRemKindSel');
+      const kind = (kindSel && kindSel.value === 'weekly') ? 'weekly' : 'date';
+      const timeVal = (document.getElementById('extraRemTime')?.value || '09:00').trim();
+      let newRem = null;
+      if (kind === 'weekly') {
+        const wd = Number(document.getElementById('extraRemWeekday')?.value || 0);
+        newRem = { id: uid('xr'), kind: 'weekly', weekday: wd, time: timeVal };
+      } else {
+        const jy = Number(form?.querySelector('[name="exRemYear"]')?.value || getTodayMeta().j.jy);
+        const jm = Number(form?.querySelector('[name="exRemMonth"]')?.value || getTodayMeta().j.jm);
+        const jd = Math.min(getJalaliMonthLength(jy, jm), Math.max(1, Number(form?.querySelector('[name="exRemDay"]')?.value || 1)));
+        newRem = { id: uid('xr'), kind: 'date', dateKey: jalaliToDateKey(jy, jm, jd), time: timeVal };
+      }
+      if (!ui.modalExtraReminders) ui.modalExtraReminders = [];
+      const dup = ui.modalExtraReminders.some((x) => x.kind === newRem.kind && x.time === newRem.time && (x.kind === 'weekly' ? x.weekday === newRem.weekday : x.dateKey === newRem.dateKey));
+      if (!dup) ui.modalExtraReminders.push(newRem);
+      const box = document.getElementById('extraRemindersList');
+      if (box) { box.innerHTML = renderExtraRemindersListHtml(); if (window.lucide) lucide.createIcons(); }
+      showToast('یادآور اضافه شد');
+      return;
+    }
+
+    const delExtraRem = e.target.closest('[data-del-extra-rem]');
+    if (delExtraRem) {
+      const idx = parseInt(delExtraRem.getAttribute('data-del-extra-rem'), 10);
+      if (!isNaN(idx) && ui.modalExtraReminders) {
+        ui.modalExtraReminders.splice(idx, 1);
+        const box = document.getElementById('extraRemindersList');
+        if (box) { box.innerHTML = renderExtraRemindersListHtml(); if (window.lucide) lucide.createIcons(); }
+      }
       return;
     }
 
@@ -3268,7 +3547,8 @@
           priority: get('priority') || 'medium',
           dueDateKey: jalaliToDateKey(jy, jm, jd),
           time: get('time'),
-          reminder: fd.get('reminder') === 'on'
+          reminder: fd.get('reminder') === 'on',
+          extraReminders: (ui.modalExtraReminders || []).slice()
         };
         if (ui.editingId) {
           state.personalTasks = state.personalTasks.map((t) => (t.id === ui.editingId ? Object.assign({}, t, patch) : t));
@@ -3286,7 +3566,8 @@
           monthDay: Number(get('monthDay') || 1),
           time: get('time') || '',
           note: get('note'),
-          reminder: fd.get('reminder') === 'on'
+          reminder: fd.get('reminder') === 'on',
+          extraReminders: (ui.modalExtraReminders || []).slice()
         };
         if (ui.editingId) state.routines = state.routines.map((r) => (r.id === ui.editingId ? obj : r));
         else state.routines.push(obj);
@@ -3299,7 +3580,8 @@
           endTime: get('endTime') || '11:30',
           location: get('location'),
           note: get('note'),
-          reminder: fd.get('reminder') === 'on'
+          reminder: fd.get('reminder') === 'on',
+          extraReminders: (ui.modalExtraReminders || []).slice()
         };
         if (ui.editingId) state.classes = state.classes.map((c) => (c.id === ui.editingId ? obj : c));
         else state.classes.push(obj);
@@ -3352,7 +3634,7 @@
         const jm = Number(get('outMonth')) || getTodayMeta().j.jm;
         const jd = Math.min(getJalaliMonthLength(jy, jm), Math.max(1, Number(get('outDay')) || 1));
         const dKey = jalaliToDateKey(jy, jm, jd);
-        const patch = { title: get('title'), dateKey: dKey, dateJalali: formatJalaliKey(dKey), time: get('time'), location: get('location'), companions: get('companions'), updatedAt: Date.now() };
+        const patch = { title: get('title'), dateKey: dKey, dateJalali: formatJalaliKey(dKey), time: get('time'), location: get('location'), companions: get('companions'), reminder: fd.get('reminder') === 'on', extraReminders: (ui.modalExtraReminders || []).slice(), updatedAt: Date.now() };
         if (ui.editingId) {
           state.outings = state.outings.map((o) => (o.id === ui.editingId ? Object.assign({}, o, patch) : o));
         } else {
@@ -3429,6 +3711,12 @@
   render();
   syncNativeReminders();
   document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'extraRemKindSel') {
+      const isW = e.target.value === 'weekly';
+      document.getElementById('extraRemDateWrap')?.classList.toggle('hidden', isW);
+      document.getElementById('extraRemWeekWrap')?.classList.toggle('hidden', !isW);
+      return;
+    }
     if (e.target && e.target.id === 'routineRepeatSelect') {
       const val = e.target.value;
       const wWrap = document.getElementById('routineWeeklyWrap');
@@ -4505,6 +4793,40 @@
     }
   });
   document.addEventListener('submit', (e) => {
+    if (e.target && e.target.id === 'inlineResourceForm') {
+      e.preventDefault();
+      const titleEl = document.getElementById('inlineResTitle');
+      const recEl = document.getElementById('inlineResRec');
+      const catEl = document.getElementById('inlineResCat');
+      const title = (titleEl && titleEl.value || '').trim();
+      if (!title) return;
+      if (!state.resources) state.resources = [];
+      state.resources.unshift({
+        id: uid('res'),
+        title,
+        category: (catEl && catEl.value) || 'کتاب',
+        status: 'queue',
+        recommender: (recEl && recEl.value || '').trim(),
+        link: '',
+        progressCurrent: 0,
+        progressTotal: 0,
+        note: ''
+      });
+      persist(false);
+      render();
+      showToast('به فهرست منابع اضافه شد');
+      return;
+    }
+    if (e.target && e.target.id === 'weeklyReviewForm') {
+      e.preventDefault();
+      const ta = document.getElementById('weeklyReviewInput');
+      const weekKey = getOffsetDateKey(-getTodayMeta().faWeekdayIndex);
+      if (!state.weeklyReviews) state.weeklyReviews = {};
+      state.weeklyReviews[weekKey] = (ta && ta.value || '').trim();
+      persist(false);
+      showToast('جمع‌بندی هفته ذخیره شد');
+      return;
+    }
     if (e.target && e.target.id === 'voiceCommandForm') {
       e.preventDefault();
       const inp = document.getElementById('voiceManualInput');

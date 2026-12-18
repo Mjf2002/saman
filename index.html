@@ -33,9 +33,9 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/saman.css?v=16" />
+  <link rel="stylesheet" href="css/saman.css?v=18" />
 </head>
-<body class="min-h-screen pb-20 lg:pb-10">
+<body class="min-h-screen pb-36 md:pb-20">
   <div class="w-full max-w-2xl mx-auto px-4 sm:px-5" style="margin-left:auto;margin-right:auto;">
     <!-- WARM COMPACT TOP BAR -->
     <header class="sticky top-0 z-30 bg-canvas/90 backdrop-blur-md py-3 flex items-center justify-between gap-2">
@@ -49,11 +49,16 @@
       <!-- DESKTOP COMPACT PILL NAV -->
       <nav id="desktopNav" class="hidden md:flex items-center gap-1 bg-surface/90 border border-line p-1 rounded-2xl shadow-sm" aria-label="ناوبری اصلی"></nav>
 
-      <span id="desktopHeaderSub" class="text-[11px] text-muted truncate md:hidden"></span>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="desktopHeaderSub" class="text-[11px] text-muted truncate md:hidden"></span>
+        <button id="voiceCaptureBtn" type="button" aria-label="فرمان صوتی فارسی" title="فرمان صوتی فارسی" class="w-9 h-9 rounded-2xl bg-surface text-brand-700 shadow-sm border border-line hover:bg-brand-50 active:scale-95 flex items-center justify-center shrink-0 transition-colors">
+          <i data-lucide="mic" class="w-4 h-4"></i>
+        </button>
+      </div>
     </header>
 
     <!-- MAIN WORKSPACE -->
-    <main id="mainContent" class="pt-1 pb-6 space-y-4"></main>
+    <main id="mainContent" class="pt-1 pb-12 space-y-4"></main>
   </div>
 
   <!-- SLIDE-OVER MENU DRAWER (SEARCH + SETTINGS) -->
@@ -120,15 +125,10 @@
     </aside>
   </div>
 
-  <!-- FLOATING ACTION BUTTONS (BOTTOM-LEFT: VOICE + QUICK ADD) -->
-  <div class="fixed left-5 bottom-20 md:bottom-7 z-30 flex flex-col items-center gap-2.5">
-    <button id="voiceCaptureBtn" type="button" aria-label="فرمان صوتی فارسی" title="فرمان صوتی فارسی" class="w-11 h-11 rounded-full bg-surface text-brand-700 border border-line shadow-md hover:bg-brand-50 active:scale-95 flex items-center justify-center transition-[transform,background-color] duration-150">
-      <i data-lucide="mic" class="w-5 h-5"></i>
-    </button>
-    <button id="mobileQuickAddBtn" type="button" aria-label="ثبت جدید" title="ثبت جدید" class="fab-warm rounded-full bg-brand-600 hover:bg-brand-700 active:scale-95 text-white flex items-center justify-center transition-[transform,background-color] duration-150" style="width:56px;height:56px;">
-      <i data-lucide="plus" class="w-6 h-6"></i>
-    </button>
-  </div>
+  <!-- FLOATING ACTION BUTTON (BOTTOM-LEFT) -->
+  <button id="mobileQuickAddBtn" type="button" aria-label="ثبت جدید" title="ثبت جدید" class="fab-warm fixed left-5 bottom-20 md:bottom-7 z-30 rounded-full bg-brand-600 hover:bg-brand-700 active:scale-95 text-white flex items-center justify-center transition-[transform,background-color] duration-150" style="width:56px;height:56px;">
+    <i data-lucide="plus" class="w-6 h-6"></i>
+  </button>
 
   <!-- MOBILE BOTTOM NAV (4 CLEAN PILLARS) -->
   <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur-md border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around" aria-label="منوی پایین"></nav>
@@ -310,6 +310,6 @@
   <!-- TOAST -->
   <div id="toastEl" class="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-[#1B2421] text-white text-[13px] font-semibold shadow-lg"></div>
   <script>window.SAMAN_PWA_MODE = true;</script>
-  <script src="js/saman-app.js?v=16"></script>
+  <script src="js/saman-app.js?v=18"></script>
 </body>
 </html>
